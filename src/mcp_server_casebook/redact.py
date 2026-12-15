@@ -11,10 +11,6 @@ _KEYWORD = re.compile(r"(?i)pass(?:word|wd)?|secret|token|api[_-]?key|credential
 
 _PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
-    re.compile(
-        r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*)"
-        r"(?:\"[^\"]{0,4096}\"|'[^']{0,4096}'|[\"'][^\r\n]*|[^\s\"'][^\r\n]*)"
-    ),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"\b(?:sk|pk|ghp|gho|ghs|ghu|glpat|xox[abp])[-_][A-Za-z0-9_-]{16,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
@@ -26,25 +22,41 @@ _PATTERNS = (
 # Name and separator only: the value is consumed (in code) when the name is a secret keyword,
 # otherwise scanning resumes right after the separator so nested assignments are still seen.
 _NAME_SEP = re.compile(r"(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})([\"']?\s*[:=]\s*|\s+is\s+)")
-_VALUE = re.compile(r"\"[^\"]{0,4096}\"|'[^']{0,4096}'|[\"'][^\r\n]*|\S+")
+_VALUE = re.compile(
+    r'"(?:[^"\\]|\\.){0,4096}"|\'(?:[^\'\\]|\\.){0,4096}\'|["\'][^\r\n]*|\S+', re.S
+)
+_AUTH_NAME = re.compile(r"(?i)(?:proxy-)?authorization$")
+_AUTH_VALUE = re.compile(
+    r'"(?:[^"\\]|\\.){0,4096}"|\'(?:[^\'\\]|\\.){0,4096}\'|[^\r\n]+', re.S
+)
 
 
 def _redact_assignments(text: str) -> str:
+    """Mask the value after every secret-looking name.
+
+    Scanning always resumes right after the separator, never after the value, so a value spanning several
+    lines (or an unterminated quote) cannot hide a later assignment; overlapping spans are merged.
+    """
+    spans: list[tuple[int, int]] = []
+    scan = 0
+    while (m := _NAME_SEP.search(text, scan)) is not None:
+        scan = m.end()
+        name = m.group(1)
+        if not _KEYWORD.search(name):
+            continue
+        value = (_AUTH_VALUE if _AUTH_NAME.match(name) else _VALUE).match(text, m.end())
+        if value and value.end() > m.end():
+            spans.append((m.end(), value.end()))
     out: list[str] = []
     pos = 0
-    scan = 0
-    while True:
-        m = _NAME_SEP.search(text, scan)
-        if m is None:
-            break
-        if _KEYWORD.search(m.group(1)):
-            value = _VALUE.match(text, m.end())
-            end = value.end() if value else m.end()
-            out.append(text[pos:m.end()])
-            out.append(REDACTED)
-            pos = scan = end
-        else:
-            scan = m.end()
+    for start, end in spans:  # starts are increasing
+        if start < pos:
+            start = pos
+        if end <= start:
+            continue
+        out.append(text[pos:start])
+        out.append(REDACTED)
+        pos = end
     out.append(text[pos:])
     return "".join(out)
 

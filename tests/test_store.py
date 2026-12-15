@@ -131,3 +131,15 @@ def test_redaction_many_open_quotes_is_fast():
     start = time.monotonic()
     redact('password="' * 6000)
     assert time.monotonic() - start < 1.0
+
+
+@pytest.mark.parametrize("raw,secret", [
+    ('token="a\\"x9y8z7"', "x9y8z7"),
+    ("password='it\\'s x9y8z7'", "x9y8z7"),
+    ('password="open\npassword="x9y8z7"', "x9y8z7"),
+    ('Authorization: "unterminated\npassword="x9y8z7"', "x9y8z7"),
+    ('secret="line1\nline2" then api_key=x9y8z7', "x9y8z7"),
+    ('Authorization: "Basic a\\"x9y8z7"', "x9y8z7"),
+])
+def test_redaction_escapes_and_desync(raw, secret):
+    assert secret not in redact(raw)
