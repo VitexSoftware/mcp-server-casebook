@@ -6,32 +6,39 @@ import re
 
 REDACTED = "[REDACTED]"
 
-_KEYWORD = r"[A-Za-z0-9_.-]*(?:pass(?:word|wd)?|secret|token|api[_-]?key|credential|auth)[A-Za-z0-9_.-]*"
+MAX_INPUT = 64_000  # bound regex work; longer input is cut before scanning
+_KEYWORD = re.compile(r"(?i)pass(?:word|wd)?|secret|token|api[_-]?key|credential|auth")
 
 _PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
-    re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?:(?:bearer|basic|token|digest)\s+)?[^\s,;\"']{6,}"),
+    re.compile(r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*)[^\r\n\"']+"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"\b(?:sk|pk|ghp|gho|ghs|ghu|glpat|xox[abp])[-_][A-Za-z0-9_-]{16,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"),
-    re.compile(
-        rf"(?i)(\b{_KEYWORD})([\"']?\s*[:=]\s*|\s+is\s+)"
-        r"(?:\"[^\"]*\"|'[^']*'|\S+)"
-    ),
     re.compile(r"(?i)(?<=://)[^/\s:@]*:[^/\s@]+(?=@)"),
 )
+
+# One identifier, then a separator, then the value: linear (the name is matched once and tested in code).
+_ASSIGNMENT = re.compile(
+    r"(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})([\"']?\s*[:=]\s*|\s+is\s+)(\"[^\"\r\n]*\"|'[^'\r\n]*'|\S+)"
+)
+
+
+def _assignment(m: re.Match[str]) -> str:
+    return m.group(1) + m.group(2) + REDACTED if _KEYWORD.search(m.group(1)) else m.group(0)
 
 
 def redact(text: str) -> str:
     """Return ``text`` with secrets replaced by ``[REDACTED]``."""
+    text = text[:MAX_INPUT]
     for pattern in _PATTERNS:
         if pattern.groups:
-            text = pattern.sub(lambda m: "".join(g for g in m.groups() if g) + REDACTED, text)
+            text = pattern.sub(lambda m: m.group(1) + REDACTED, text)
         else:
             text = pattern.sub(REDACTED, text)
-    return text
+    return _ASSIGNMENT.sub(_assignment, text)
 
 
 _SECRET_KEY = re.compile(r"(?i)pass(?:word|wd)?|secret|token|api[_-]?key|credential|auth")

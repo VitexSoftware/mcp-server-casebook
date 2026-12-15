@@ -73,3 +73,36 @@ def test_redact_keeps_normal_text():
 ])
 def test_redaction_formats(raw, secret):
     assert secret not in redact(raw)
+
+
+@pytest.mark.parametrize("raw,secret", [
+    ("Authorization: ApiKey k1k2k3k4k5", "k1k2k3k4k5"),
+    ("Authorization: Negotiate YIIabcdef", "YIIabcdef"),
+    ("Proxy-Authorization: NTLM TlRMTVNTUAAB", "TlRMTVNTUAAB"),
+    ("Authorization: AWS4-HMAC-SHA256 Credential=AKIA/20250101, Signature=abcd1234", "abcd1234"),
+])
+def test_authorization_header_any_scheme(raw, secret):
+    assert secret not in redact(raw)
+
+
+def test_redaction_is_linear_on_hostile_input():
+    import time
+
+    start = time.monotonic()
+    redact("a" * 200_000 + "token")
+    redact("-" * 100_000 + "=" + "x" * 100_000)
+    assert time.monotonic() - start < 1.0
+
+
+def test_action_state_machine(store):
+    case = _case(store)
+    act = store.record_action(case["id"], description="d", requires_approval=True, actor="a")
+    store.approve_action(act["id"], actor="boss")
+    store.update_action(act["id"], status="executed", result="done", actor="a")
+    with pytest.raises(Exception, match="cannot change"):
+        store.update_action(act["id"], status="cancelled", result=None, actor="a")
+    second = store.record_action(case["id"], description="e", requires_approval=True, actor="a")
+    store.approve_action(second["id"], actor="boss")
+    store.update_action(second["id"], status="proposed", result=None, actor="a")
+    with pytest.raises(Exception, match="supervisor"):
+        store.update_action(second["id"], status="executed", result=None, actor="a")

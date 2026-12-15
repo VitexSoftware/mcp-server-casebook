@@ -79,6 +79,8 @@ class NotFound(CasebookError):
 class Conflict(CasebookError):
     pass
 
+ACTION_TERMINAL = frozenset({"executed", "failed", "cancelled"})
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -357,15 +359,22 @@ class Store:
         result = self._text(result) or None
         with self._tx() as db:
             row, case = self._action_row(db, action_id)
-            if status == "approved" and row["requires_approval"] and not row["approved_by"]:
-                raise CasebookError("Approval is granted only by a supervisor (case_approve_action)")
-            if status == "executed" and row["requires_approval"] and not row["approved_by"]:
-                raise CasebookError("This action requires approval by a supervisor before it can be executed")
-            if status == row["status"] and not result:
+            current = row["status"]
+            if status == current and not result:
                 return {"id": action_id, "status": status, "unchanged": True}
+            if current in ACTION_TERMINAL:
+                raise CasebookError(f"Action is already {current}; it cannot change any more")
+            if row["requires_approval"]:
+                if status == "approved":
+                    raise CasebookError("Approval is granted only by a supervisor (case_approve_action)")
+                if status == "executed" and current != "approved":
+                    raise CasebookError("This action requires approval by a supervisor before it can be executed")
+            elif status == "approved" and current != "proposed":
+                raise CasebookError(f"Cannot approve an action that is {current}")
             db.execute(
-                "UPDATE actions SET status=?, result=COALESCE(?, result), updated_at=? WHERE id=?",
-                (status, result, now(), action_id),
+                "UPDATE actions SET status=?, result=COALESCE(?, result), updated_at=?, "
+                "approved_by=CASE WHEN ?='proposed' THEN NULL ELSE approved_by END WHERE id=?",
+                (status, result, now(), status, action_id),
             )
             if result:
                 self._index(db, row["case_id"], result)
@@ -374,7 +383,8 @@ class Store:
             self._event(
                 db, event, case,
                 {"case_id": row["case_id"], "action_id": action_id, "description": row["description"],
-                 "status": status, "result": result, "approved_by": row["approved_by"]},
+                 "status": status, "result": result,
+                 "approved_by": None if status == "proposed" else row["approved_by"]},
             )
             return {"id": action_id, "status": status, "unchanged": False}
 
