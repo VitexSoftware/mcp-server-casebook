@@ -11,7 +11,10 @@ _KEYWORD = re.compile(r"(?i)pass(?:word|wd)?|secret|token|api[_-]?key|credential
 
 _PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
-    re.compile(r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*)[^\r\n\"']+"),
+    re.compile(
+        r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*)"
+        r"(?:\"[^\"]{0,4096}\"|'[^']{0,4096}'|[\"'][^\r\n]*|[^\s\"'][^\r\n]*)"
+    ),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"\b(?:sk|pk|ghp|gho|ghs|ghu|glpat|xox[abp])[-_][A-Za-z0-9_-]{16,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
@@ -20,14 +23,30 @@ _PATTERNS = (
     re.compile(r"(?i)(?<=://)[^/\s:@]*:[^/\s@]+(?=@)"),
 )
 
-# One identifier, then a separator, then the value: linear (the name is matched once and tested in code).
-_ASSIGNMENT = re.compile(
-    r"(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})([\"']?\s*[:=]\s*|\s+is\s+)(\"[^\"\r\n]*\"|'[^'\r\n]*'|\S+)"
-)
+# Name and separator only: the value is consumed (in code) when the name is a secret keyword,
+# otherwise scanning resumes right after the separator so nested assignments are still seen.
+_NAME_SEP = re.compile(r"(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})([\"']?\s*[:=]\s*|\s+is\s+)")
+_VALUE = re.compile(r"\"[^\"]{0,4096}\"|'[^']{0,4096}'|[\"'][^\r\n]*|\S+")
 
 
-def _assignment(m: re.Match[str]) -> str:
-    return m.group(1) + m.group(2) + REDACTED if _KEYWORD.search(m.group(1)) else m.group(0)
+def _redact_assignments(text: str) -> str:
+    out: list[str] = []
+    pos = 0
+    scan = 0
+    while True:
+        m = _NAME_SEP.search(text, scan)
+        if m is None:
+            break
+        if _KEYWORD.search(m.group(1)):
+            value = _VALUE.match(text, m.end())
+            end = value.end() if value else m.end()
+            out.append(text[pos:m.end()])
+            out.append(REDACTED)
+            pos = scan = end
+        else:
+            scan = m.end()
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def redact(text: str) -> str:
@@ -38,7 +57,7 @@ def redact(text: str) -> str:
             text = pattern.sub(lambda m: m.group(1) + REDACTED, text)
         else:
             text = pattern.sub(REDACTED, text)
-    return _ASSIGNMENT.sub(_assignment, text)
+    return _redact_assignments(text)
 
 
 _SECRET_KEY = re.compile(r"(?i)pass(?:word|wd)?|secret|token|api[_-]?key|credential|auth")

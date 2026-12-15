@@ -106,3 +106,28 @@ def test_action_state_machine(store):
     store.update_action(second["id"], status="proposed", result=None, actor="a")
     with pytest.raises(Exception, match="supervisor"):
         store.update_action(second["id"], status="executed", result=None, actor="a")
+
+
+@pytest.mark.parametrize("raw,secret", [
+    ("env: DB_PASSWORD=x9y8z7", "x9y8z7"),
+    ('cmd="PASSWORD=x9y8z7"', "x9y8z7"),
+    ("https://h/?api_key=x9y8z7", "x9y8z7"),
+    ('Authorization: "Basic x9y8z7"', "x9y8z7"),
+    ("Authorization: 'ApiKey x9y8z7'", "x9y8z7"),
+    ('token="line one\nx9y8z7 line two"', "x9y8z7"),
+    ('password="unterminated x9y8z7', "x9y8z7"),
+])
+def test_redaction_nested_and_quoted(raw, secret):
+    assert secret not in redact(raw)
+
+
+def test_redaction_keeps_non_secret_values():
+    assert redact("host=router1 status: down") == "host=router1 status: down"
+
+
+def test_redaction_many_open_quotes_is_fast():
+    import time
+
+    start = time.monotonic()
+    redact('password="' * 6000)
+    assert time.monotonic() - start < 1.0
