@@ -53,6 +53,10 @@
           "description": "URL of the Graphiti MCP service used by case_recall (empty: fulltext only)"
         },
         {
+          "name": "CASEBOOK_GRAPHITI_TOKEN",
+          "description": "Bearer token for the Graphiti service, if it requires one (secret; environment only)"
+        },
+        {
           "name": "CASEBOOK_MAX_TEXT",
           "description": "Maximum length of stored text fields",
           "default": "8000"

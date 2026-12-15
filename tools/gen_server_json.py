@@ -15,6 +15,7 @@ ENV = [
     ("CASEBOOK_READ_ONLY", "true: do not register tools that change data", "true"),
     ("CASEBOOK_SUPERVISOR", "true: expose approval tools (case_approve_action, knowledge_approve, knowledge_invalidate)", "false"),
     ("CASEBOOK_GRAPHITI_URL", "URL of the Graphiti MCP service used by case_recall (empty: fulltext only)", ""),
+    ("CASEBOOK_GRAPHITI_TOKEN", "Bearer token for the Graphiti service, if it requires one (secret; environment only)", ""),
     ("CASEBOOK_MAX_TEXT", "Maximum length of stored text fields", "8000"),
     ("CASEBOOK_TRANSPORT", "MCP transport", "stdio"),
 ]

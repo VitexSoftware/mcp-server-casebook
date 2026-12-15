@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .config import Settings
 from .profiles import PROFILES
+from .graphiti import GraphitiClient, graph_facts_for_recall
 from .store import CasebookError, Store
 
 # Local closed-domain store: open_world_hint is False for every tool.
@@ -53,8 +54,10 @@ def _guard(func: Callable) -> Callable:
     return wrapper
 
 
-def build_server(settings: Settings, store: Store | None = None) -> FastMCP:
+def build_server(settings: Settings, store: Store | None = None, graph: GraphitiClient | None = None) -> FastMCP:
     store = store or Store(settings.db_path, settings.org, settings.max_text)
+    if graph is None and settings.graphiti_url:
+        graph = GraphitiClient(settings.graphiti_url)
     actor = settings.actor
     mcp = FastMCP(
         "mcp-server-casebook",
@@ -189,12 +192,17 @@ def build_server(settings: Settings, store: Store | None = None) -> FastMCP:
         """Return open related cases (possible common fault), similar solved cases with provenance and approved playbooks.
         Similarity is a lead, not proof of cause. When the graph is unavailable the answer is fulltext only and says so."""
         result = store.recall(case_id, limit=limit)
-        result["degraded"] = True
-        result["degraded_reason"] = (
-            "graph projection not enabled: fulltext results only"
-            if not settings.graphiti_url
-            else "graph client not implemented: fulltext results only"
-        )
+        if graph is None:
+            result["degraded"], result["degraded_reason"] = True, "graph projection not enabled: fulltext results only"
+        else:
+            case = store.get_case(case_id)
+            try:
+                result.update(graph_facts_for_recall(
+                    graph, f"{case['title']}\n{case['description']}"[:1000], case["domain"], limit))
+                result["degraded"] = False
+            except Exception as exc:  # noqa: BLE001 - the graph is derived data; never fail the recall
+                result["degraded"] = True
+                result["degraded_reason"] = f"graph unavailable ({exc.__class__.__name__}): fulltext results only"
         result["note"] = DATA_NOTE
         return result
 

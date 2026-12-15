@@ -36,3 +36,40 @@ def project_pending(store: Store, sink: GraphSink, batch: int = 100) -> tuple[in
         if done:
             store.mark_projected(done)
     return len(done), len(events) - len(done)
+
+
+def main() -> None:
+    """Projector worker: ``mcp-server-casebook-projector [--once] [--interval SECONDS] [--rebuild]``."""
+    import argparse
+    import time
+
+    from .config import Settings
+    from .graphiti import GraphitiClient
+
+    parser = argparse.ArgumentParser(
+        prog="mcp-server-casebook-projector",
+        description="Deliver pending case events to Graphiti (CASEBOOK_GRAPHITI_URL). --rebuild replays the whole "
+        "record into an empty graph.",
+    )
+    parser.add_argument("--once", action="store_true", help="deliver what is pending and exit")
+    parser.add_argument("--interval", type=float, default=10.0, help="seconds between polls (default 10)")
+    parser.add_argument("--rebuild", action="store_true", help="mark every event pending again first")
+    args = parser.parse_args()
+    settings = Settings.from_env()
+    if not settings.graphiti_url:
+        parser.error("CASEBOOK_GRAPHITI_URL is not set")
+    store = Store(settings.db_path, settings.org, settings.max_text)
+    client = GraphitiClient(settings.graphiti_url)
+    if args.rebuild:
+        print(f"{store.reset_projection()} events marked pending")
+    while True:
+        delivered, remaining = project_pending(store, client)
+        if args.once and (remaining == 0 or delivered == 0):
+            print(f"delivered {delivered}, left {remaining}")
+            raise SystemExit(1 if remaining else 0)
+        if delivered == 0:
+            time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    main()

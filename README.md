@@ -47,6 +47,7 @@ hidden unless `CASEBOOK_SUPERVISOR=true`.
 | `CASEBOOK_READ_ONLY` | `true` | `true`: do not register tools that change data |
 | `CASEBOOK_SUPERVISOR` | `false` | `true`: expose approval tools |
 | `CASEBOOK_GRAPHITI_URL` | empty | URL of the Graphiti MCP service used by `case_recall` (empty: fulltext only; the answer says `degraded`) |
+| `CASEBOOK_GRAPHITI_TOKEN` | empty | Bearer token for the Graphiti service, if it requires one (secret; environment only) |
 | `CASEBOOK_MAX_TEXT` | `8000` | Maximum length of stored text fields |
 | `CASEBOOK_TRANSPORT` | `stdio` | MCP transport |
 
@@ -57,6 +58,13 @@ SQLite (default, FTS5) suits small instances and tests. PostgreSQL (`pip install
 advisory lock, fulltext uses `tsvector` with a GIN index. Every change also writes an `outbox` row in
 the same transaction; a projector delivers these events to a temporal graph (Graphiti) and the
 graph can be rebuilt from the record at any time.
+
+## Graph projection
+
+`mcp-server-casebook-projector` (`--once`, `--interval`, `--rebuild`) delivers outbox events to Graphiti
+as idempotent JSON episodes (episode uuid derived from the event id, group = case domain). `case_recall`
+then adds `graph_facts` (superseded facts are left out and counted) and reports `degraded: true` with a reason
+when Graphiti is not configured or fails; the fulltext part is always returned.
 
 ## Security
 
