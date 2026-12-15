@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .config import Settings
 from .profiles import PROFILES
-from .graphiti import GraphitiClient, graph_facts_for_recall
+from .graphiti import GraphitiClient, episode_uuid, graph_facts_for_recall
 from .store import CasebookError, Store
 
 # Local closed-domain store: open_world_hint is False for every tool.
@@ -198,7 +198,8 @@ def build_server(settings: Settings, store: Store | None = None, graph: Graphiti
             case = store.get_case(case_id)
             try:
                 result.update(graph_facts_for_recall(
-                    graph, f"{case['title']}\n{case['description']}"[:1000], case["domain"], limit))
+                    graph, f"{case['title']}\n{case['description']}"[:1000], case["domain"], limit,
+                    frozenset(episode_uuid("knowledge:" + k) for k in store.unapproved_knowledge_ids())))
                 result["degraded"] = False
             except Exception as exc:  # noqa: BLE001 - the graph is derived data; never fail the recall
                 result["degraded"] = True

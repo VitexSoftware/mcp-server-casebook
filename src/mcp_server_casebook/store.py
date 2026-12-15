@@ -602,6 +602,11 @@ class Store:
                                           "score": round(hit["score"], 3)})
             return {"open_related": open_related[:limit], "similar_resolved": similar[:limit], "playbooks": playbooks}
 
+    def unapproved_knowledge_ids(self) -> list[str]:
+        with self._lock:
+            rows = self._db.execute("SELECT id FROM knowledge WHERE org=? AND status<>'approved'", (self.org,)).fetchall()
+        return [r["id"] for r in rows]
+
     # -- outbox -------------------------------------------------------------------
     def pending_events(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock:

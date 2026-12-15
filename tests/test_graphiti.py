@@ -143,3 +143,32 @@ def test_delete_of_missing_episode_counts_as_done(store):
     store.set_knowledge_status(k["id"], status="approved", reason=None, actor="boss")
     store.set_knowledge_status(k["id"], status="invalidated", reason="old", actor="boss")
     assert project_pending(store, graph)[1] == 0
+
+
+def test_other_tool_errors_are_not_swallowed(store):
+    mcp = fake_graphiti([])
+
+    @mcp.tool
+    def delete_episode(uuid: str, group_id: str | None = None) -> dict:
+        return {"error": "database not found"}
+
+    case = store.open_case(profile="ci-build", kind="build-failure", domain="vitex-builds", title="t",
+                           description="d", actor="a", external_refs=[])[0]
+    k = store.propose_knowledge(domain="vitex-builds", title="P", body="b", source_cases=[case["id"]], actor="a")
+    store.set_knowledge_status(k["id"], status="approved", reason=None, actor="boss")
+    store.set_knowledge_status(k["id"], status="invalidated", reason="old", actor="boss")
+    assert project_pending(store, GraphitiClient(mcp))[1] >= 1
+
+
+async def test_recall_drops_facts_from_unapproved_knowledge(settings, store):
+    from fastmcp import Client
+
+    case = store.open_case(profile="ci-build", kind="build-failure", domain="vitex-builds", title="t",
+                           description="d", actor="a", external_refs=[])[0]
+    k = store.propose_knowledge(domain="vitex-builds", title="P", body="b", source_cases=[case["id"]], actor="a")
+    bad = episode_uuid("knowledge:" + k["id"])
+    facts = [{"fact": "from unapproved", "episodes": [bad]}, {"fact": "fine", "episodes": ["other"]}]
+    server = build_server(settings, store, GraphitiClient(fake_graphiti([], facts)))
+    async with Client(server) as c:
+        out = (await c.call_tool("case_recall", {"case_id": case["id"]})).data
+    assert [f["fact"] for f in out["graph_facts"]] == ["fine"]

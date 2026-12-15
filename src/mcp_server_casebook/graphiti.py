@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Awaitable, TypeVar
@@ -31,6 +32,10 @@ def episode_uuid(event_id: str) -> str:
     return str(uuid.uuid5(_NAMESPACE, event_id))
 
 
+class GraphitiToolError(RuntimeError):
+    """Graphiti answered, but the tool reported an error (as opposed to a transport failure)."""
+
+
 class GraphitiClient:
     """``target`` is the URL of the Graphiti MCP HTTP endpoint (or a FastMCP instance in tests)."""
 
@@ -49,7 +54,7 @@ class GraphitiClient:
             result = await client.call_tool(tool, args)
         data = getattr(result, "structured_content", None) or getattr(result, "data", None) or {}
         if isinstance(data, dict) and data.get("error"):
-            raise RuntimeError(f"graphiti {tool} failed: {str(data['error'])[:200]}")
+            raise GraphitiToolError(f"graphiti {tool} failed: {str(data['error'])[:200]}")
         return data
 
     def search_facts(self, query: str, group_ids: list[str], limit: int = 10) -> list[dict[str, Any]]:
@@ -68,12 +73,13 @@ class GraphitiClient:
             ep = episode_uuid("knowledge:" + event["payload"]["knowledge_id"])
             if kind == "knowledge.approved":
                 self._add(event, ep)
-            elif kind == "knowledge.invalidated" and event["payload"].get("previous_status") == "approved":
+            elif kind == "knowledge.invalidated" and event["payload"].get("previous_status") != "proposed":
+                # a missing field still deletes (fail closed); only a positive "never approved" skips the delete
                 try:
                     _run(self._call("delete_episode", {"uuid": ep, "group_id": event["domain"]}))
-                except RuntimeError as exc:
-                    if "not found" not in str(exc).lower():  # already gone is success; anything else is retried
-                        raise
+                except GraphitiToolError as exc:
+                    if not re.search(r"\b(episode|node)\b.*\bnot found\b", str(exc), re.I):
+                        raise  # any other failure keeps the event pending
             return
         self._add(event, episode_uuid(event["event_id"]))
 
@@ -90,13 +96,16 @@ class GraphitiClient:
         }))
 
 
-def graph_facts_for_recall(client: GraphitiClient, query: str, domain: str, limit: int) -> dict[str, Any]:
+def graph_facts_for_recall(
+    client: GraphitiClient, query: str, domain: str, limit: int, blocked_episodes: frozenset[str] = frozenset()
+) -> dict[str, Any]:
     """Valid facts only: a fact with ``invalid_at`` was superseded and must not be recommended."""
     facts = client.search_facts(query, [domain], limit * 2)
     valid, invalidated = [], 0
     for f in facts:
-        if f.get("invalid_at"):
-            invalidated += 1
+        episodes = f.get("episodes") or f.get("source_episodes") or []
+        if f.get("invalid_at") or blocked_episodes.intersection(episodes):
+            invalidated += 1  # superseded, or derived from knowledge that is not (or no longer) approved
             continue
         valid.append({"fact": f.get("fact"), "valid_at": f.get("valid_at"), "name": f.get("name"),
                       "source_episodes": f.get("episodes") or f.get("source_episodes") or []})
