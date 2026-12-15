@@ -80,13 +80,27 @@ async def test_resolve_detects_concurrent_change(server):
                    verification="unverified", expected_version=case["version"])
 
 
-async def test_action_needing_approval_cannot_be_executed_unapproved(server):
+async def test_action_needing_approval_cannot_be_self_approved(server):
     case = (await call(server, "case_open", profile="eshop-sales", title="Damaged parcel"))["case"]
     act = await call(server, "case_record_action", case_id=case["id"], description="Issue credit note", requires_approval=True)
-    with pytest.raises(ToolError, match="requires approval"):
-        await call(server, "case_update_action", action_id=act["id"], status="executed")
-    ok = await call(server, "case_update_action", action_id=act["id"], status="executed", approved_by="owner")
-    assert ok["status"] == "executed"
+    for status in ("approved", "executed"):
+        with pytest.raises(ToolError, match="supervisor"):
+            await call(server, "case_update_action", action_id=act["id"], status=status)
+    with pytest.raises(ToolError):
+        await call(server, "case_update_action", action_id=act["id"], status="executed", approved_by="owner")
+    approved = await call(server, "case_approve_action", action_id=act["id"])
+    assert approved["approved_by"] == "agent"  # server-configured identity, not caller input
+    assert (await call(server, "case_update_action", action_id=act["id"], status="executed"))["status"] == "executed"
+
+
+async def test_approve_tool_hidden_without_supervisor_and_in_read_only():
+    assert "case_approve_action" not in await tools_of(Settings(org="vitex", db_path=":memory:"))
+
+
+async def test_observation_time_validated(server):
+    case = (await call(server, "case_open", profile="ci-build", title="x"))["case"]
+    with pytest.raises(ToolError, match="ISO 8601"):
+        await call(server, "case_record_observation", case_id=case["id"], summary="s", source="x", observed_at="yesterday")
 
 
 async def test_recall_prefers_verified_and_ignores_other_domains(server):

@@ -6,15 +6,21 @@ import re
 
 REDACTED = "[REDACTED]"
 
+_KEYWORD = r"[A-Za-z0-9_.-]*(?:pass(?:word|wd)?|secret|token|api[_-]?key|credential|auth)[A-Za-z0-9_.-]*"
+
 _PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
+    re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?:(?:bearer|basic|token|digest)\s+)?[^\s,;\"']{6,}"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(r"\b(?:sk|pk|ghp|gho|glpat|xox[abp])[-_][A-Za-z0-9_-]{16,}"),
+    re.compile(r"\b(?:sk|pk|ghp|gho|ghs|ghu|glpat|xox[abp])[-_][A-Za-z0-9_-]{16,}"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"),
     re.compile(
-        r"(?i)\b(pass(?:word|wd)?|secret|token|api[_-]?key|apikey|auth|credential)s?\b(\s*[:=]\s*|\s+is\s+)"
+        rf"(?i)(\b{_KEYWORD})([\"']?\s*[:=]\s*|\s+is\s+)"
         r"(?:\"[^\"]*\"|'[^']*'|\S+)"
     ),
-    re.compile(r"(?i)(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"),
+    re.compile(r"(?i)(?<=://)[^/\s:@]*:[^/\s@]+(?=@)"),
 )
 
 
@@ -22,13 +28,13 @@ def redact(text: str) -> str:
     """Return ``text`` with secrets replaced by ``[REDACTED]``."""
     for pattern in _PATTERNS:
         if pattern.groups:
-            text = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", text)
+            text = pattern.sub(lambda m: "".join(g for g in m.groups() if g) + REDACTED, text)
         else:
             text = pattern.sub(REDACTED, text)
     return text
 
 
-_SECRET_KEY = re.compile(r"(?i)pass(?:word|wd)?|secret|token|api[_-]?key|apikey|auth|credential")
+_SECRET_KEY = re.compile(r"(?i)pass(?:word|wd)?|secret|token|api[_-]?key|credential|auth")
 
 
 def redact_data(value):

@@ -57,3 +57,19 @@ def test_redact_keeps_normal_text():
     assert redact("Zabbix trigger fired on host-1, loss 100%") == "Zabbix trigger fired on host-1, loss 100%"
     assert "hunter2" not in redact("login with password=hunter2")
     assert "user:pw" not in redact("clone https://user:pw@example.com/repo")
+
+
+@pytest.mark.parametrize("raw,secret", [
+    ("Authorization: Bearer abcdef123456", "abcdef123456"),
+    ("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"),
+    ("DB_PASSWORD=hunter2", "hunter2"),
+    ("MYSQL_ROOT_PASSWORD: s3cr3tvalue", "s3cr3tvalue"),
+    ("x-api-token = abc123xyz", "abc123xyz"),
+    ('"client_secret": "topsecretvalue"', "topsecretvalue"),
+    ("key AKIAIOSFODNN7EXAMPLE used", "AKIAIOSFODNN7EXAMPLE"),
+    ("github_pat_11ABCDEFG0123456789_abcdefghijklmnop", "11ABCDEFG0123456789"),
+    ("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig123", "eyJzdWIiOiIxMjM0NTY3ODkwIn0"),
+    ("https://:tokenonly@example.com/x", "tokenonly"),
+])
+def test_redaction_formats(raw, secret):
+    assert secret not in redact(raw)

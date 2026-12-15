@@ -153,12 +153,18 @@ def build_server(settings: Settings, store: Store | None = None) -> FastMCP:
     @tool("Update Action", ASSIGN_ANNOTATIONS)
     def case_update_action(
         action_id: Annotated[str, Field(description="Action id (act_...)", max_length=40)],
-        status: Annotated[Literal["proposed", "approved", "executed", "failed", "cancelled"], Field(description="New status")],
+        status: Annotated[Literal["proposed", "approved", "executed", "failed", "cancelled"], Field(description="New status; actions that require approval cannot be approved or executed here until a supervisor approved them")],
         result: Annotated[str | None, Field(description="Outcome of the action", max_length=8000)] = None,
-        approved_by: Annotated[str | None, Field(description="Person who approved it (required before executing an action that needs approval)", max_length=200)] = None,
     ) -> dict[str, Any]:
-        """Move an action to approved, executed, failed or cancelled. Records the state only; it executes nothing."""
-        return store.update_action(action_id, status=status, result=result, approved_by=approved_by, actor=actor)
+        """Move an action to executed, failed or cancelled. Records the state only; it executes nothing."""
+        return store.update_action(action_id, status=status, result=result, actor=actor)
+
+    @tool("Approve Action", ASSIGN_ANNOTATIONS, supervisor=True)
+    def case_approve_action(
+        action_id: Annotated[str, Field(description="Action id (act_...)", max_length=40)],
+    ) -> dict[str, Any]:
+        """Supervisor only. Approve a proposed action; the approver recorded is the server-configured identity."""
+        return store.approve_action(action_id, actor=actor)
 
     @tool("Resolve Case", CREATE_ANNOTATIONS)
     def case_resolve(

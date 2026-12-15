@@ -144,7 +144,7 @@ class Store:
         event_id = new_id("evt")
         db.execute(
             "INSERT INTO outbox(event_id, type, case_id, org, domain, payload, created_at) VALUES (?,?,?,?,?,?,?)",
-            (event_id, type_, case["id"], self.org, case["domain"], json.dumps(payload, ensure_ascii=False), now()),
+            (event_id, type_, case["id"], self.org, case["domain"], json.dumps(redact_data(payload), ensure_ascii=False), now()),
         )
         return event_id
 
@@ -250,7 +250,13 @@ class Store:
         self, case_id: str, *, source: str, summary: str, data: dict[str, Any] | None, observed_at: str | None, actor: str
     ) -> dict[str, Any]:
         summary = self._text(summary)
+        source = _clean(source, 100)
         payload_data = redact_data(data) if data else None
+        if observed_at:
+            try:
+                datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+            except ValueError:
+                raise CasebookError("observed_at must be an ISO 8601 timestamp") from None
         with self._tx() as db:
             case = self._case_row(db, case_id)
             self._require_open(case)
@@ -258,7 +264,7 @@ class Store:
             db.execute(
                 "INSERT INTO observations(id, case_id, observed_at, source, summary, data, recorded_by, recorded_at) "
                 "VALUES (?,?,?,?,?,?,?,?)",
-                (obs_id, case_id, observed_at or ts, _clean(source, 100), summary,
+                (obs_id, case_id, observed_at or ts, source, summary,
                  json.dumps(payload_data, ensure_ascii=False) if payload_data else None, actor, ts),
             )
             self._index(db, case_id, summary)
@@ -344,29 +350,22 @@ class Store:
             )
             return {"id": aid, "case_id": case_id, "status": "proposed", "requires_approval": requires_approval}
 
-    def update_action(
-        self, action_id: str, *, status: str, result: str | None, approved_by: str | None, actor: str
-    ) -> dict[str, Any]:
+    def update_action(self, action_id: str, *, status: str, result: str | None, actor: str) -> dict[str, Any]:
+        """Agent-facing transition. Approval is never granted here: see :meth:`approve_action`."""
         if status not in ACTION_STATUSES:
             raise CasebookError(f"status must be one of {', '.join(ACTION_STATUSES)}")
         result = self._text(result) or None
         with self._tx() as db:
-            row = db.execute(
-                "SELECT a.* FROM actions a JOIN cases c ON c.id=a.case_id WHERE a.id=? AND c.org=?",
-                (action_id, self.org),
-            ).fetchone()
-            if row is None:
-                raise NotFound(f"Action {action_id} not found")
-            case = self._case_row(db, row["case_id"])
-            self._require_open(case)
-            if status == "executed" and row["requires_approval"] and not (row["approved_by"] or approved_by):
-                raise CasebookError("This action requires approval; record who approved it (approved_by) first")
+            row, case = self._action_row(db, action_id)
+            if status == "approved" and row["requires_approval"] and not row["approved_by"]:
+                raise CasebookError("Approval is granted only by a supervisor (case_approve_action)")
+            if status == "executed" and row["requires_approval"] and not row["approved_by"]:
+                raise CasebookError("This action requires approval by a supervisor before it can be executed")
             if status == row["status"] and not result:
                 return {"id": action_id, "status": status, "unchanged": True}
             db.execute(
-                "UPDATE actions SET status=?, result=COALESCE(?, result), approved_by=COALESCE(?, approved_by), "
-                "updated_at=? WHERE id=?",
-                (status, result, _clean(approved_by, 200) or None, now(), action_id),
+                "UPDATE actions SET status=?, result=COALESCE(?, result), updated_at=? WHERE id=?",
+                (status, result, now(), action_id),
             )
             if result:
                 self._index(db, row["case_id"], result)
@@ -375,9 +374,38 @@ class Store:
             self._event(
                 db, event, case,
                 {"case_id": row["case_id"], "action_id": action_id, "description": row["description"],
-                 "status": status, "result": result, "approved_by": approved_by or row["approved_by"]},
+                 "status": status, "result": result, "approved_by": row["approved_by"]},
             )
             return {"id": action_id, "status": status, "unchanged": False}
+
+    def approve_action(self, action_id: str, *, actor: str) -> dict[str, Any]:
+        """Record ``actor`` (the server-configured identity, never caller input) as the approver."""
+        with self._tx() as db:
+            row, case = self._action_row(db, action_id)
+            if row["status"] != "proposed":
+                raise CasebookError(f"Only proposed actions can be approved (status is {row['status']})")
+            db.execute(
+                "UPDATE actions SET status='approved', approved_by=?, updated_at=? WHERE id=?",
+                (actor, now(), action_id),
+            )
+            self._touch(db, row["case_id"])
+            self._event(
+                db, "action.updated", case,
+                {"case_id": row["case_id"], "action_id": action_id, "description": row["description"],
+                 "status": "approved", "approved_by": actor},
+            )
+            return {"id": action_id, "status": "approved", "approved_by": actor}
+
+    def _action_row(self, db: sqlite3.Connection, action_id: str) -> tuple[sqlite3.Row, sqlite3.Row]:
+        row = db.execute(
+            "SELECT a.* FROM actions a JOIN cases c ON c.id=a.case_id WHERE a.id=? AND c.org=?",
+            (action_id, self.org),
+        ).fetchone()
+        if row is None:
+            raise NotFound(f"Action {action_id} not found")
+        case = self._case_row(db, row["case_id"])
+        self._require_open(case)
+        return row, case
 
     def resolve_case(
         self, case_id: str, *, root_cause: str, resolution: str, verification: str,
