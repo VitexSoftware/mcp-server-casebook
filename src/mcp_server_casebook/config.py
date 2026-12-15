@@ -45,7 +45,7 @@ class Settings:
             db_path=os.environ.get("CASEBOOK_DB", cls.db_path),
             profiles=tuple(p for p in profiles.split(",") if p) or tuple(PROFILES),
             actor=os.environ.get("CASEBOOK_ACTOR", "agent"),
-            read_only=_flag("CASEBOOK_READ_ONLY"),
+            read_only=_flag("CASEBOOK_READ_ONLY", True),
             supervisor=_flag("CASEBOOK_SUPERVISOR"),
             graphiti_url=os.environ.get("CASEBOOK_GRAPHITI_URL") or None,
             max_text=int(os.environ.get("CASEBOOK_MAX_TEXT", "8000")),

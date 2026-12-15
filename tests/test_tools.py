@@ -159,3 +159,17 @@ async def test_manifest_matches_server(settings):
     for name in set(re.findall(r"CASEBOOK_[A-Z_]+", source)):
         assert name in env_names, f"{name} is read by the code but not in server.json"
     assert {t["name"] for t in ext["tools"]} == set(await tools_of(settings))
+
+
+def test_defaults_match_manifest_and_fail_closed(monkeypatch):
+    import json
+    import pathlib
+
+    for name in list(__import__("os").environ):
+        if name.startswith("CASEBOOK_"):
+            monkeypatch.delenv(name)
+    s = Settings.from_env()
+    assert s.read_only is True and s.supervisor is False
+    root = pathlib.Path(__file__).resolve().parent.parent
+    env = {e["name"]: e.get("default") for e in json.loads((root / "server.json").read_text())["packages"][0]["environmentVariables"]}
+    assert env["CASEBOOK_READ_ONLY"] == "true" and env["CASEBOOK_SUPERVISOR"] == "false"
