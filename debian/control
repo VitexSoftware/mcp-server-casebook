@@ -1,0 +1,35 @@
+Source: mcp-server-casebook
+Section: python
+Priority: optional
+Maintainer: Vítězslav Dvořák <info@vitexsoftware.cz>
+Build-Depends: debhelper-compat (= 13), dh-python, pybuild-plugin-pyproject, python3-all, python3-setuptools
+Standards-Version: 4.6.2
+Homepage: https://github.com/VitexSoftware/mcp-server-casebook
+Vcs-Git: https://github.com/VitexSoftware/mcp-server-casebook.git
+Vcs-Browser: https://github.com/VitexSoftware/mcp-server-casebook
+
+Package: mcp-server-casebook
+Architecture: all
+Depends: ${misc:Depends}, ${python3:Depends},
+ python3-fastmcp (>= 4.1.4),
+ python3-mcp,
+ python3-pydantic (>= 2),
+Recommends: python3-psycopg
+Description: MCP server keeping a record of cases for AI agents
+ Model Context Protocol (MCP) server that gives agents a shared, durable
+ record of cases (incidents, orders, complaints, builds, tickets):
+ observations, hypotheses, actions and outcomes are kept apart, solved
+ cases can be recalled for new ones and verified knowledge needs a
+ supervisor's approval. Secrets are redacted on input. Data is stored in
+ SQLite or PostgreSQL; changes are queued in an outbox for projection
+ into a temporal knowledge graph.
+
+Package: mcprack-mcp-server-casebook
+Architecture: all
+Depends: ${misc:Depends},
+ mcprack (>= 1.6.0),
+ mcp-server-casebook (= ${binary:Version}),
+Description: Registers Casebook MCP server into mcprack catalog
+ Companion package for mcp-server-casebook. Installing it registers
+ the mcp-server-casebook binary as an available MCP server in the local
+ mcprack instance; removing it unregisters it again.

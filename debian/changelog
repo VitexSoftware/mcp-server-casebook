@@ -1,0 +1,7 @@
+mcp-server-casebook (0.1.0) unstable; urgency=medium
+
+  * Initial release: case records (observations, hypotheses, actions,
+    outcomes), verified knowledge with supervisor approval, outbox for a
+    temporal graph projection, SQLite and PostgreSQL storage (vitex#314).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Tue, 15 Dec 2026 10:00:00 +0100

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="console-application">
+  <id>cz.vitexsoftware.mcp-server-casebook</id>
+  <name>Casebook MCP Server</name>
+  <summary>Shared case memory for AI agents</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="cz.vitexsoftware"><name>VitexSoftware</name></developer>
+  <icon type="stock">mcp-server-casebook</icon>
+  <description>
+    <p>Model Context Protocol server that keeps a durable record of cases for AI agents: observations, hypotheses, actions and outcomes are stored separately, solved cases are recalled for new ones and verified knowledge needs a supervisor's approval. SQLite or PostgreSQL storage.</p>
+  </description>
+  <url type="homepage">https://github.com/VitexSoftware/mcp-server-casebook</url>
+  <url type="vcs-browser">https://github.com/VitexSoftware/mcp-server-casebook</url>
+  <url type="bugtracker">https://github.com/VitexSoftware/mcp-server-casebook/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides><binary>mcp-server-casebook</binary></provides>
+  <releases><release version="0.1.0" date="2026-12-15"/></releases>
+</component>

@@ -1,0 +1,3 @@
+debian/cz.vitexsoftware.mcp-server-casebook.metainfo.xml usr/share/metainfo/
+server.json usr/share/mcp-server-casebook/
+mcp-server-casebook.svg usr/share/icons/hicolor/scalable/apps/

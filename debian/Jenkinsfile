@@ -1,0 +1,161 @@
+#!groovy
+
+// Current version of this Pipeline https://github.com/VitexSoftware/BuildImages/blob/main/Test/Jenkinsfile-parael
+//
+// Restricted to debian:trixie only: mcp-server-casebook depends on
+// python3-mcp and python3-fastmcp (published for trixie on
+// repo.vitexsoftware.com). Widen this list once those deps are.
+
+String[] distributions = [
+    'debian:trixie',
+    // 'debian:forky', // Disabled: debian:forky excluded until deps are available
+]
+
+String vendor = 'vitexsoftware'
+
+properties([
+    copyArtifactPermission('*'),
+    buildBlocker(
+        useBuildBlocker: true,
+        blockLevel: 'GLOBAL',
+        scanQueueFor: 'ALL',
+        blockingJobs: 'RebulidDEBRepoByAnsible'
+    )
+])
+node() {
+    ansiColor('xterm') {
+        stage('SCM Checkout') {
+            sh 'sudo chown -R jenkins:jenkins . 2>/dev/null || true'
+            checkout scm
+            // Checked out once here; every parallel branch below unstashes
+            // this instead of hitting GitHub again, so a wide build matrix
+            // costs one clone instead of one per branch.
+            stash name: 'src', useDefaultExcludes: false
+        }
+    }
+}
+
+def branches = [:]
+distributions.each { distro ->
+    branches[distro] = {
+        def distroName = distro
+        println  "Dist:" + distroName
+
+        def dist = distroName.split(':')
+        def distroFamily = dist[0]
+        def distroCode = dist[1]
+        def buildImage = ''
+        def artifacts = []
+        def buildVer = ''
+
+        // /var/lib/jenkins is shared over NFS by the nodes (Jenkins, boys) that lock a workspace
+        // separately: two branches of one build could get the same directory and clobber each
+        // other's checkout (AccessDeniedException on .git). Own directory per branch.
+        node {
+            ws('branches/' + env.JOB_NAME.replace('/', '_') + '_' + distroCode + '_' + env.BUILD_NUMBER) {
+            ansiColor('xterm') {
+                stage('Checkout ' + distroName) {
+                    sh 'sudo chown -R jenkins:jenkins . 2>/dev/null || true'
+                    // The first branch shares the SCM Checkout workspace and its read-only
+                    // .git packs cannot be overwritten by unstash. Empty the directory in
+                    // place (deleteDir() races with delayed unlink on NFS workspaces).
+                    sh 'find . -mindepth 1 -delete 2>/dev/null || true'
+                    unstash 'src'
+                    def imageName = vendor + '/' + distro
+                    buildImage = docker.image(imageName)
+                    sh 'git checkout debian/changelog'
+                    def version = sh (
+                        script: 'dpkg-parsechangelog --show-field Version',
+                        returnStdout: true
+                    ).trim()
+                    buildVer = version + '.' + env.BUILD_NUMBER  + '~' + distroCode
+                }
+                stage('Build ' + distroName) {
+                    buildImage.inside {
+                        sh 'dch -b -v ' + buildVer  + ' "' + env.BUILD_TAG  + '"'
+                        sh 'sudo apt-get update --allow-releaseinfo-change'
+                        sh 'sudo chown jenkins:jenkins ..'
+                        sh 'sudo rm -rf debian/$(dpkg-parsechangelog --show-field Source)/ debian/.debhelper/ debian/tmp/'
+                        sh 'debuild-pbuilder -r"sudo -E" -i -us -uc -b'
+                        sh 'mkdir -p $WORKSPACE/dist/debian/ ; rm -rf $WORKSPACE/dist/debian/* ; for deb in $(cat debian/files | awk \'{print $1}\'); do mv "../$deb" $WORKSPACE/dist/debian/; done'
+                        artifacts = sh (
+                            script: "cat debian/files | awk '{print \$1}'",
+                            returnStdout: true
+                        ).trim().split('\n')
+                    }
+                }
+
+                stage('Test ' + distroName) {
+                    buildImage.inside {
+                        def debconf_debug = 0 //Set to "5" or "developer" to debug debconf
+                        sh 'cd $WORKSPACE/dist/debian/ ; dpkg-scanpackages . /dev/null > Packages; gzip -9c Packages > Packages.gz; cd $WORKSPACE'
+                        sh 'echo "deb [trusted=yes] file://///$WORKSPACE/dist/debian/ ./" | sudo tee /etc/apt/sources.list.d/local.list'
+                        sh 'sudo apt-get update --allow-releaseinfo-change'
+                        sh 'echo "INSTALATION"'
+
+                        def installOrder = [
+                        'mcp-server-casebook',
+                        ]
+
+                    def sorted_artifacts = artifacts.toList()
+                    installOrder.each { pkgPrefix ->
+                        def debFile = null
+                        for (item in sorted_artifacts) {
+                            def itemStr = item.toString()
+                            if (itemStr.startsWith(pkgPrefix) && itemStr.endsWith('.deb')) {
+                                debFile = itemStr
+                                break
+                            }
+                        }
+                        if (debFile) {
+                            def pkgName = debFile.tokenize('/')[-1].replaceFirst(/_.*/, '')
+                            sh 'echo -e "${GREEN} installing ' + pkgName + ' on `lsb_release -sc` ${ENDCOLOR} "'
+                            sh 'sudo DEBIAN_FRONTEND=noninteractive DEBCONF_DEBUG=' + debconf_debug + ' apt-get -y install ' + pkgName + ' || sudo apt-get -y -f install'
+                        }
+                    }
+
+                    // Run the real autopkgtest-style test suite (debian/tests/control)
+                    // against the now-installed package.
+                    sh 'cd $WORKSPACE && sudo apt-get -y install python3-pytest python3-pytest-asyncio'
+                    sh 'cd $WORKSPACE && sh debian/tests/unit'
+                }
+                stage('Archive artifacts ' + distroName ) {
+                    // Only run if previous stages (Build and Test) succeeded
+                    buildImage.inside {
+                        // Archive all produced artifacts listed in debian/files
+                        artifacts.each { deb_file ->
+                            println "Archiving artifact: " + deb_file
+                            archiveArtifacts artifacts: 'dist/debian/' + deb_file
+                        }
+
+                        // Cleanup: remove any produced files named in debian/files
+                        // Try both the dist location and any potential original locations referenced by debian/files
+                        sh '''
+                            set -e
+                            if [ -f debian/files ]; then
+                              while read -r file _; do
+                                [ -n "$file" ] || continue
+                                rm -f "dist/debian/$file" || true
+                                rm -f "../$file" || true
+                                rm -f "$WORKSPACE/$file" || true
+                              done < debian/files
+                            fi
+                        '''
+                    }
+                }
+            }
+            // branch done: leave no checkout behind (root-owned files from the container too)
+            sh 'sudo rm -rf "$WORKSPACE"/* "$WORKSPACE"/.[!.]* 2>/dev/null || true'
+            }
+        }
+    }
+}
+}
+
+parallel branches
+
+node('aptly') {
+    stage('Publish to Aptly') {
+	publishDebToAptly()
+    }
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+
+export PYBUILD_NAME=mcp_server_casebook
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+override_dh_auto_install:
+	dh_auto_install --destdir=debian/mcp-server-casebook
+
+override_dh_auto_test:
+	# Run post-install via debian/tests/control (autopkgtest).

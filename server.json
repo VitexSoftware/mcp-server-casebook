@@ -1,0 +1,775 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.vitexsoftware/mcp-server-casebook",
+  "title": "Casebook MCP Server",
+  "description": "Shared case memory for AI agents: facts, hypotheses, actions, outcomes.",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/VitexSoftware/mcp-server-casebook",
+  "repository": {
+    "url": "https://github.com/VitexSoftware/mcp-server-casebook",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "mcp-server-casebook",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "CASEBOOK_ORG",
+          "description": "Organisation this instance serves (lowercase letters, digits, hyphens)",
+          "default": "default"
+        },
+        {
+          "name": "CASEBOOK_DB",
+          "description": "SQLite file path or postgresql:// DSN (put the password in ~/.pgpass or PG* variables)",
+          "default": "/var/lib/mcp-server-casebook/casebook.sqlite3"
+        },
+        {
+          "name": "CASEBOOK_PROFILES",
+          "description": "Comma separated ontology profiles: isp-helpdesk, eshop-sales, ci-build, dev-support",
+          "default": "all"
+        },
+        {
+          "name": "CASEBOOK_ACTOR",
+          "description": "Identity recorded as author of changes",
+          "default": "agent"
+        },
+        {
+          "name": "CASEBOOK_READ_ONLY",
+          "description": "true: do not register tools that change data",
+          "default": "true"
+        },
+        {
+          "name": "CASEBOOK_SUPERVISOR",
+          "description": "true: expose approval tools (case_approve_action, knowledge_approve, knowledge_invalidate)",
+          "default": "false"
+        },
+        {
+          "name": "CASEBOOK_GRAPHITI_URL",
+          "description": "URL of the Graphiti MCP service used by case_recall (empty: fulltext only)"
+        },
+        {
+          "name": "CASEBOOK_MAX_TEXT",
+          "description": "Maximum length of stored text fields",
+          "default": "8000"
+        },
+        {
+          "name": "CASEBOOK_TRANSPORT",
+          "description": "MCP transport",
+          "default": "stdio"
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "cz.vitexsoftware.mcp": {
+        "uuid": "7d0f6c1e-5b0a-4c53-9a47-2f6f4f0c8d11",
+        "author": {
+          "name": "Vítězslav Dvořák",
+          "url": "https://github.com/VitexSoftware"
+        },
+        "topics": [
+          "memory",
+          "cases",
+          "helpdesk",
+          "knowledge",
+          "incident-management",
+          "postgresql"
+        ],
+        "category": "productivity",
+        "longDescription": [
+          "Agents forget between sessions. Casebook gives them one shared record of each case: facts (observations), guesses (hypotheses), actions with approval and outcomes are kept apart, so a refuted guess is never mistaken for a fact.",
+          "Solved cases are recalled for new ones, and playbooks become advice only after a supervisor approves them. Secrets are redacted on input. Storage is SQLite or PostgreSQL; changes are queued for projection into a temporal knowledge graph."
+        ],
+        "tools": [
+          {
+            "name": "case_open",
+            "description": "Open a case. If an open case in the same domain already references the same external object, that case is returned\n(duplicate_of is set) and nothing is created, so several agents do not work the same case twice.",
+            "title": "Open Case",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "profile": {
+                  "description": "Ontology profile: isp-helpdesk: ISP helpdesk: service outages, connection point diagnostics; eshop-sales: Online shop: orders and complaints; ci-build: Continuous integration: failed builds and their fixes; dev-support: Development support: tickets and customer requests",
+                  "enum": [
+                    "isp-helpdesk",
+                    "eshop-sales",
+                    "ci-build",
+                    "dev-support"
+                  ],
+                  "type": "string"
+                },
+                "title": {
+                  "description": "One-line subject of the case",
+                  "maxLength": 300,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "description": {
+                  "default": "",
+                  "description": "What was reported or noticed",
+                  "maxLength": 8000,
+                  "type": "string"
+                },
+                "kind": {
+                  "anyOf": [
+                    {
+                      "maxLength": 40,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Case kind within the profile (default: the profile's first kind)"
+                },
+                "external_refs": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "properties": {
+                          "system": {
+                            "description": "Source system, e.g. zabbix, netbox, librenms, abraflexi, jenkins, redmine, email",
+                            "maxLength": 50,
+                            "type": "string"
+                          },
+                          "object_type": {
+                            "description": "Object kind in that system, e.g. host, device, adresar, job, issue, thread",
+                            "maxLength": 50,
+                            "type": "string"
+                          },
+                          "object_id": {
+                            "description": "Identifier in that system (host id, Message-ID, build URL, ...)",
+                            "maxLength": 200,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "system",
+                          "object_type",
+                          "object_id"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Objects in other systems this case is about; used to detect duplicates and shared faults"
+                },
+                "domain": {
+                  "anyOf": [
+                    {
+                      "maxLength": 80,
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Memory domain (graph group); default is '<org>-<profile suffix>'"
+                },
+                "allow_duplicate": {
+                  "default": false,
+                  "description": "Create a new case even if an open one has the same external reference",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "profile",
+                "title"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_get",
+            "description": "Return a case with its external references, observations, hypotheses and actions (newest 200 of each).",
+            "title": "Get Case",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "case_id": {
+                  "description": "Case id returned by case_open (case_...)",
+                  "maxLength": 40,
+                  "minLength": 3,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "case_id"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_record_observation",
+            "description": "Append a factual observation to an open case. Hypotheses and actions have their own tools.",
+            "title": "Record Observation",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "case_id": {
+                  "description": "Case id returned by case_open (case_...)",
+                  "maxLength": 40,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "summary": {
+                  "description": "What was observed, factually (a measurement, a log line, a customer statement)",
+                  "maxLength": 8000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "source": {
+                  "description": "Where it came from: zabbix, librenms, email, jenkins, customer, ...",
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "data": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Optional structured details (values, ids, timestamps)"
+                },
+                "observed_at": {
+                  "anyOf": [
+                    {
+                      "maxLength": 40,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "When it was true, ISO 8601 (default: now)"
+                }
+              },
+              "required": [
+                "case_id",
+                "summary",
+                "source"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_record_hypothesis",
+            "description": "Record a suspected cause as 'proposed'. Rejected hypotheses are kept as negative knowledge.",
+            "title": "Record Hypothesis",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "case_id": {
+                  "description": "Case id returned by case_open (case_...)",
+                  "maxLength": 40,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "statement": {
+                  "description": "Suspected cause, stated so it can be confirmed or rejected",
+                  "maxLength": 8000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "supports": {
+                  "default": [],
+                  "description": "Observation ids that support it",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                "refutes": {
+                  "default": [],
+                  "description": "Observation ids that speak against it",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "case_id",
+                "statement"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_update_hypothesis",
+            "description": "Set a hypothesis to confirmed or rejected; repeating the same call changes nothing.",
+            "title": "Update Hypothesis",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "hypothesis_id": {
+                  "description": "Hypothesis id (hyp_...)",
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "status": {
+                  "description": "New status",
+                  "enum": [
+                    "proposed",
+                    "confirmed",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "maxLength": 8000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Why it was confirmed or rejected"
+                }
+              },
+              "required": [
+                "hypothesis_id",
+                "status"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_record_action",
+            "description": "Record a proposed action. This tool does not perform anything; it only keeps the record.",
+            "title": "Record Action",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "case_id": {
+                  "description": "Case id returned by case_open (case_...)",
+                  "maxLength": 40,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "description": {
+                  "description": "Action taken or proposed (what, on which object)",
+                  "maxLength": 8000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "requires_approval": {
+                  "default": false,
+                  "description": "True when a person must approve before it is executed",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "case_id",
+                "description"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_update_action",
+            "description": "Move an action to executed, failed or cancelled. Records the state only; it executes nothing.",
+            "title": "Update Action",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "action_id": {
+                  "description": "Action id (act_...)",
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "status": {
+                  "description": "New status; actions that require approval cannot be approved or executed here until a supervisor approved them",
+                  "enum": [
+                    "proposed",
+                    "approved",
+                    "executed",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                "result": {
+                  "anyOf": [
+                    {
+                      "maxLength": 8000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Outcome of the action"
+                }
+              },
+              "required": [
+                "action_id",
+                "status"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_approve_action",
+            "description": "Supervisor only. Approve a proposed action; the approver recorded is the server-configured identity.",
+            "title": "Approve Action",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "action_id": {
+                  "description": "Action id (act_...)",
+                  "maxLength": 40,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action_id"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_resolve",
+            "description": "Close a case. Only verified resolutions are preferred by recall; helpful_refs measure how useful recall was.",
+            "title": "Resolve Case",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "case_id": {
+                  "description": "Case id returned by case_open (case_...)",
+                  "maxLength": 40,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "root_cause": {
+                  "description": "Root cause, or the word 'undetermined'",
+                  "maxLength": 8000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "resolution": {
+                  "description": "What fixed it",
+                  "maxLength": 8000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "verification": {
+                  "description": "'verified' only when recovery or completion was checked (service up, build green, invoice paid)",
+                  "enum": [
+                    "verified",
+                    "unverified"
+                  ],
+                  "type": "string"
+                },
+                "helpful_refs": {
+                  "default": [],
+                  "description": "Ids of recalled cases or playbooks that helped",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                "expected_version": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Case version you last read; a mismatch means someone else changed it"
+                }
+              },
+              "required": [
+                "case_id",
+                "root_cause",
+                "resolution",
+                "verification"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "case_recall",
+            "description": "Return open related cases (possible common fault), similar solved cases with provenance and approved playbooks.\nSimilarity is a lead, not proof of cause. When the graph is unavailable the answer is fulltext only and says so.",
+            "title": "Recall Similar Cases",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "case_id": {
+                  "description": "Case id returned by case_open (case_...)",
+                  "maxLength": 40,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 5,
+                  "description": "Maximum items per section",
+                  "maximum": 20,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "case_id"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "knowledge_propose",
+            "description": "Propose reusable knowledge. It is not used by recall until a supervisor approves it.",
+            "title": "Propose Knowledge",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "description": "Short name of the playbook or rule",
+                  "maxLength": 300,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "body": {
+                  "description": "Symptoms, cause, steps and how to verify",
+                  "maxLength": 8000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "domain": {
+                  "description": "Memory domain, e.g. '<org>-builds'",
+                  "maxLength": 80,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "source_cases": {
+                  "default": [],
+                  "description": "Cases this is derived from",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "title",
+                "body",
+                "domain"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "knowledge_list",
+            "description": "List proposed, approved or invalidated knowledge entries.",
+            "title": "List Knowledge",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "anyOf": [
+                    {
+                      "maxLength": 80,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Only this domain"
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "proposed",
+                        "approved",
+                        "invalidated"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Only this status"
+                },
+                "limit": {
+                  "default": 20,
+                  "description": "Maximum entries to return",
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "knowledge_approve",
+            "description": "Supervisor only. Approve a proposed entry so recall offers it as a playbook.",
+            "title": "Approve Knowledge",
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "knowledge_id": {
+                  "description": "Knowledge id (kn_...)",
+                  "maxLength": 40,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "knowledge_id"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "knowledge_invalidate",
+            "description": "Supervisor only. Withdraw an entry; recall stops offering it.",
+            "title": "Invalidate Knowledge",
+            "annotations": {
+              "destructiveHint": true,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": false
+            },
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "knowledge_id": {
+                  "description": "Knowledge id (kn_...)",
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "reason": {
+                  "description": "Why it is no longer valid (superseded, wrong, outdated)",
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "knowledge_id",
+                "reason"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -139,3 +139,23 @@ async def test_secrets_are_redacted_before_storage(server):
 async def test_domain_must_match_org(server):
     with pytest.raises(ToolError, match="must start with"):
         await call(server, "case_open", profile="ci-build", title="x", domain="other-builds")
+
+
+async def test_manifest_matches_server(settings):
+    import json
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    manifest = json.loads((root / "server.json").read_text())
+    ext = manifest["_meta"]["io.modelcontextprotocol.registry/publisher-provided"]["cz.vitexsoftware.mcp"]
+    assert re.fullmatch(r"[0-9a-f-]{36}", ext["uuid"])
+    assert len(manifest["description"]) <= 100
+    env_names = {e["name"] for e in manifest["packages"][0]["environmentVariables"]}
+    readme = (root / "README.md").read_text()
+    for name in env_names:
+        assert name in readme, f"{name} missing in README"
+    source = "".join(p.read_text() for p in (root / "src" / "mcp_server_casebook").glob("*.py"))
+    for name in set(re.findall(r"CASEBOOK_[A-Z_]+", source)):
+        assert name in env_names, f"{name} is read by the code but not in server.json"
+    assert {t["name"] for t in ext["tools"]} == set(await tools_of(settings))

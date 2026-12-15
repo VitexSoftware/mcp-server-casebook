@@ -1,0 +1,4 @@
+#!/bin/sh
+# DEP-8 smoke test: spawn the installed server, do the MCP handshake and list tools.
+set -e
+mcprack server probe /usr/bin/mcp-server-casebook --set-env CASEBOOK_DB=:memory: --set-env CASEBOOK_READ_ONLY=true
