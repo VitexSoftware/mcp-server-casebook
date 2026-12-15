@@ -74,3 +74,44 @@ async def test_recall_degrades_when_graph_fails(settings, store):
                                                  "title": "t", "description": "d"})).data["case"]
         out = (await c.call_tool("case_recall", {"case_id": case["id"]})).data
     assert out["degraded"] is True and "graph unavailable" in out["degraded_reason"]
+
+
+def _fake_with_delete(calls):
+    mcp = fake_graphiti(calls)
+
+    @mcp.tool
+    def delete_episode(uuid: str, group_id: str | None = None) -> dict:
+        calls.append({"delete": uuid, "group": group_id})
+        return {"message": "deleted"}
+
+    return mcp
+
+
+def test_knowledge_reaches_graph_only_when_approved_and_is_removed_on_invalidation(store):
+    calls: list = []
+    graph = GraphitiClient(_fake_with_delete(calls))
+    case = store.open_case(profile="ci-build", kind="build-failure", domain="vitex-builds", title="t",
+                           description="d", actor="a", external_refs=[])[0]
+    k = store.propose_knowledge(domain="vitex-builds", title="Playbook", body="do X", source_cases=[case["id"]], actor="a")
+    project_pending(store, graph)
+    assert not any("Playbook" in c.get("body", "") for c in calls)  # proposed text stays out of the graph
+    store.set_knowledge_status(k["id"], status="approved", reason=None, actor="boss")
+    project_pending(store, graph)
+    assert any("Playbook" in c.get("body", "") for c in calls)
+    store.set_knowledge_status(k["id"], status="invalidated", actor="boss", reason="obsolete")
+    project_pending(store, graph)
+    assert calls[-1]["delete"] == episode_uuid("knowledge:" + k["id"]) and calls[-1]["group"] == "vitex-builds"
+
+
+def test_outbox_is_scoped_to_org(store):
+    from mcp_server_casebook.store import Store
+
+    store.open_case(profile="ci-build", kind="build-failure", domain="vitex-builds", title="t", description="",
+                    actor="a", external_refs=[])
+    other = Store.__new__(Store)
+    other.__dict__.update(store.__dict__)
+    other.org = "acme"
+    assert other.pending_events() == []
+    assert other.reset_projection() == 0
+    other.mark_projected([e["event_id"] for e in store.pending_events()])
+    assert store.pending_events()

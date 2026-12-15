@@ -58,7 +58,22 @@ class GraphitiClient:
         return [f for f in facts if isinstance(f, dict)]
 
     def deliver(self, event: dict[str, Any]) -> None:
-        """GraphSink: one outbox event becomes one idempotent Graphiti episode."""
+        """GraphSink: one outbox event becomes one idempotent Graphiti episode.
+
+        Knowledge enters the graph only when approved (``knowledge.approved``) and its episode is deleted again when it
+        is invalidated; proposed or rejected text never reaches the graph, so recall cannot present it as advice.
+        """
+        kind = event["type"]
+        if kind.startswith("knowledge."):
+            ep = episode_uuid("knowledge:" + event["payload"]["knowledge_id"])
+            if kind == "knowledge.approved":
+                self._add(event, ep)
+            elif kind == "knowledge.invalidated":
+                _run(self._call("delete_episode", {"uuid": ep, "group_id": event["domain"]}))
+            return
+        self._add(event, episode_uuid(event["event_id"]))
+
+    def _add(self, event: dict[str, Any], ep: str) -> None:
         body = {"event": event["type"], "case_id": event["case_id"], **event["payload"]}
         _run(self._call("add_memory", {
             "name": event["event_id"],
@@ -66,7 +81,7 @@ class GraphitiClient:
             "group_id": event["domain"],
             "source": "json",
             "source_description": f"casebook {event['type']}",
-            "uuid": episode_uuid(event["event_id"]),
+            "uuid": ep,
             "reference_time": event["created_at"],
         }))
 

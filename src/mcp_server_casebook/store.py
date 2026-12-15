@@ -606,15 +606,19 @@ class Store:
     def pending_events(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT * FROM outbox WHERE projected_at IS NULL ORDER BY seq LIMIT ?", (limit,)
+                "SELECT * FROM outbox WHERE projected_at IS NULL AND org=? ORDER BY seq LIMIT ?", (self.org, limit)
             ).fetchall()
         return [{**dict(r), "payload": json.loads(r["payload"])} for r in rows]
 
     def mark_projected(self, event_ids: list[str]) -> None:
         with self._tx() as db:
-            db.executemany("UPDATE outbox SET projected_at=? WHERE event_id=?", [(now(), e) for e in event_ids])
+            db.executemany(
+                "UPDATE outbox SET projected_at=? WHERE event_id=? AND org=?", [(now(), e, self.org) for e in event_ids]
+            )
 
     def reset_projection(self) -> int:
         """Mark every event pending again, so a projector can rebuild an empty graph from the record."""
         with self._tx() as db:
-            return db.execute("UPDATE outbox SET projected_at=NULL WHERE projected_at IS NOT NULL").rowcount
+            return db.execute(
+                "UPDATE outbox SET projected_at=NULL WHERE projected_at IS NOT NULL AND org=?", (self.org,)
+            ).rowcount
