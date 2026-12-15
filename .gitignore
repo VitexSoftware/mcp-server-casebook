@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+build/
+.pytest_cache/
+.pybuild/
+debian/.debhelper/
+debian/*.substvars
+debian/*.debhelper.log
+debian/files
+debian/debhelper-build-stamp
+debian/mcp-server-mathematica/
+debian/mcprack-mcp-server-mathematica/
+debian/*.debhelper
+.claude/
+.wakatime-project

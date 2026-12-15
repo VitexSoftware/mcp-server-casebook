@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-server-casebook"
+version = "0.1.0"
+description = "MCP server keeping the authoritative case record for AI agents, with recall of similar solved cases"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Vítězslav Dvořák", email = "info@vitexsoftware.cz" }]
+dependencies = ["fastmcp>=4.1.4", "pydantic>=2"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+]
+
+[project.scripts]
+mcp-server-casebook = "mcp_server_casebook.server:main"
+
+[project.urls]
+Homepage = "https://github.com/VitexSoftware/mcp-server-casebook"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_mode = "auto"
