@@ -17,6 +17,9 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
 ]
 
+[project.optional-dependencies]
+postgres = ["psycopg>=3.1"]
+
 [project.scripts]
 mcp-server-casebook = "mcp_server_casebook.server:main"
 

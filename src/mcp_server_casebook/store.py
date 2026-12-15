@@ -109,10 +109,22 @@ def _fts_query(text: str) -> str | None:
     return " OR ".join(f'"{t}"' for t in tokens) if tokens else None
 
 
+def _tsquery(text: str) -> str | None:
+    tokens = _tokens(text)
+    return " | ".join(tokens) if tokens else None
+
+
 class Store:
     def __init__(self, path: str, org: str, max_text: int = 8000) -> None:
         self.org = org
         self.max_text = max_text
+        self._pg = path.startswith(("postgresql://", "postgres://"))
+        self._lock = threading.RLock()
+        if self._pg:
+            from .pgdb import PgConnection
+
+            self._db = PgConnection(path)
+            return
         if path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
@@ -121,7 +133,6 @@ class Store:
         if path != ":memory:":
             self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
-        self._lock = threading.RLock()
 
     def close(self) -> None:
         self._db.close()
@@ -129,8 +140,10 @@ class Store:
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
-            self._db.execute("BEGIN IMMEDIATE")
+            self._db.execute("BEGIN" if self._pg else "BEGIN IMMEDIATE")
             try:
+                if self._pg:  # one writer per org, like SQLite's single writer: keeps version checks race-free
+                    self._db.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (f"casebook:{self.org}",))
                 yield self._db
             except BaseException:
                 self._db.execute("ROLLBACK")
@@ -223,7 +236,7 @@ class Store:
         data["helpful_refs"] = json.loads(data["helpful_refs"]) if data.get("helpful_refs") else []
         data["external_refs"] = [
             dict(r) for r in db.execute(
-                "SELECT system, object_type, object_id FROM external_refs WHERE case_id=? ORDER BY rowid", (row["id"],)
+                "SELECT system, object_type, object_id FROM external_refs WHERE case_id=? ORDER BY system, object_type, object_id", (row["id"],)
             )
         ]
         return data
@@ -234,7 +247,7 @@ class Store:
             case = self._case_dict(db, self._case_row(db, case_id))
             for table, key in (("observations", "observed_at"), ("hypotheses", "created_at"), ("actions", "created_at")):
                 rows = db.execute(
-                    f"SELECT * FROM {table} WHERE case_id=? ORDER BY {key}, rowid LIMIT {_MAX_LIST}", (case_id,)
+                    f"SELECT * FROM {table} WHERE case_id=? ORDER BY {key}, id LIMIT {_MAX_LIST}", (case_id,)
                 ).fetchall()
                 case[table] = [self._decode(dict(r)) for r in rows]
             return case
@@ -506,6 +519,32 @@ class Store:
             ).fetchall()
         return [{**dict(r), "source_cases": json.loads(r["source_cases"])} for r in rows]
 
+    def _rank_cases(self, db: Any, query: str, case_id: str) -> list[Any]:
+        if self._pg:
+            return db.execute(
+                "SELECT case_id, max(ts_rank(tsv, q)) AS score FROM case_text, to_tsquery('simple', ?) q "
+                "WHERE tsv @@ q AND case_id<>? GROUP BY case_id ORDER BY score DESC LIMIT 50",
+                (query, case_id),
+            ).fetchall()
+        return db.execute(
+            "SELECT case_id, -min(rank) AS score FROM "
+            "(SELECT case_id, rank FROM case_text WHERE case_text MATCH ?) "
+            "WHERE case_id<>? GROUP BY case_id ORDER BY min(rank) LIMIT 50",
+            (query, case_id),
+        ).fetchall()
+
+    def _rank_knowledge(self, db: Any, query: str) -> list[Any]:
+        if self._pg:
+            return db.execute(
+                "SELECT knowledge_id, max(ts_rank(tsv, q)) AS score FROM knowledge_text, to_tsquery('simple', ?) q "
+                "WHERE tsv @@ q GROUP BY knowledge_id ORDER BY score DESC LIMIT 20",
+                (query,),
+            ).fetchall()
+        return db.execute(
+            "SELECT knowledge_id, -rank AS score FROM knowledge_text WHERE knowledge_text MATCH ? "
+            "ORDER BY rank LIMIT 20", (query,),
+        ).fetchall()
+
     # -- recall (fulltext fallback; the graph adds temporal and relational context) --
     def recall(self, case_id: str, *, limit: int = 5, snippet: int = 600) -> dict[str, Any]:
         with self._lock:
@@ -514,7 +553,8 @@ class Store:
             observations = db.execute(
                 "SELECT summary FROM observations WHERE case_id=? ORDER BY observed_at DESC LIMIT 20", (case_id,)
             ).fetchall()
-            query = _fts_query("\n".join([case["title"], case["description"], *(o["summary"] for o in observations)]))
+            source_text = "\n".join([case["title"], case["description"], *(o["summary"] for o in observations)])
+            query = (_tsquery if self._pg else _fts_query)(source_text)
 
             def cut(text: str | None) -> str | None:
                 return text if text is None or len(text) <= snippet else text[:snippet] + "…"
@@ -528,12 +568,7 @@ class Store:
             ).fetchall()
             ranked: list[sqlite3.Row] = []
             if query:
-                ranked = db.execute(
-                    "SELECT case_id, -min(rank) AS score FROM "
-                    "(SELECT case_id, rank FROM case_text WHERE case_text MATCH ?) "
-                    "WHERE case_id<>? GROUP BY case_id ORDER BY min(rank) LIMIT 50",
-                    (query, case_id),
-                ).fetchall()
+                ranked = self._rank_cases(db, query, case_id)
             similar: list[dict[str, Any]] = []
             open_related = [dict(r) | {"reason": "shares an external reference"} for r in shared]
             seen_open = {r["id"] for r in open_related}
@@ -556,10 +591,7 @@ class Store:
             similar.sort(key=lambda s: (s["verification"] != "verified", -s["score"]))
             playbooks: list[dict[str, Any]] = []
             if query:
-                for hit in db.execute(
-                    "SELECT knowledge_id, -rank AS score FROM knowledge_text WHERE knowledge_text MATCH ? "
-                    "ORDER BY rank LIMIT 20", (query,),
-                ):
+                for hit in self._rank_knowledge(db, query):
                     row = db.execute(
                         "SELECT * FROM knowledge WHERE id=? AND org=? AND domain=? AND status='approved'",
                         (hit["knowledge_id"], self.org, case["domain"]),

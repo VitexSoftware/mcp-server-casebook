@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from mcp_server_casebook.config import Settings
@@ -10,9 +12,20 @@ def settings():
     return Settings(org="vitex", db_path=":memory:", supervisor=True)
 
 
-@pytest.fixture
-def store(settings):
-    s = Store(":memory:", settings.org)
+PG_DSN = os.environ.get("CASEBOOK_TEST_PG")  # e.g. postgresql:///casebook_test?host=/var/run/postgresql
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+def store(request, settings):
+    if request.param == "postgresql":
+        if not PG_DSN:
+            pytest.skip("CASEBOOK_TEST_PG not set")
+        s = Store(PG_DSN, settings.org)
+        s._db.execute(
+            "TRUNCATE external_refs, observations, hypotheses, actions, outbox, case_text, knowledge_text, knowledge, cases"
+        )
+    else:
+        s = Store(":memory:", settings.org)
     yield s
     s.close()
 
