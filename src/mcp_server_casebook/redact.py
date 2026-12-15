@@ -39,20 +39,15 @@ def _redact_assignments(text: str) -> str:
     """
     spans: list[tuple[int, int]] = []
     scan = 0
-    flat_end = 0  # end of the furthest unquoted value already masked: anything starting inside is covered
     cost = 0
     while (m := _NAME_SEP.search(text, scan)) is not None:
         scan = m.end()
         name = m.group(1)
         if not _KEYWORD.search(name):
             continue
-        if m.end() < flat_end:
-            continue
         value = (_AUTH_VALUE if name.lower().endswith("authorization") else _VALUE).match(text, m.end())
         if value and value.end() > m.end():
             spans.append((m.end(), value.end()))
-            if value.group(0)[0] not in "\"'":
-                flat_end = value.end()
             cost += value.end() - m.end()
             if cost > WORK_BUDGET:  # pathological input: fail closed, mask everything that follows
                 spans.append((m.end(), len(text)))
@@ -97,10 +92,14 @@ def redact_data(value, _depth: int = 0):
     if _depth > MAX_DEPTH:
         return REDACTED
     if isinstance(value, dict):
-        return {
-            str(k)[:128]: REDACTED if _SECRET_KEY.search(str(k)) else redact_data(v, _depth + 1)
-            for k, v in list(value.items())[:MAX_ITEMS]
-        }
+        out: dict = {}
+        for k, v in list(value.items())[:MAX_ITEMS]:
+            raw = str(k)
+            key = redact(raw)[:128]
+            while key in out:  # keys that collide after redaction or truncation must not overwrite each other
+                key += "_"
+            out[key] = REDACTED if _SECRET_KEY.search(raw) else redact_data(v, _depth + 1)
+        return out
     if isinstance(value, list):
         return [redact_data(v, _depth + 1) for v in value[:MAX_ITEMS]]
     return redact(value) if isinstance(value, str) else value

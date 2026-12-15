@@ -172,3 +172,17 @@ def test_redact_data_is_bounded():
         cur["a"] = {}
         cur = cur["a"]
     assert "[REDACTED]" in str(redact_data(nested))
+
+
+def test_redaction_nested_assignment_in_unquoted_value():
+    assert "x9y8z7" not in redact("a=b Authorization: Basic x9y8z7")
+    assert "x9y8z7" not in redact("token=abc'password=x9y8z7'")
+
+
+def test_redact_data_scrubs_keys():
+    from mcp_server_casebook.redact import redact_data
+
+    out = redact_data({"Authorization: Bearer abcdef123456": 1, "note": {"password=hunter22": "x"}})
+    assert "abcdef123456" not in str(out) and "hunter22" not in str(out)
+    collide = redact_data({"password=aaaaaa": 1, "password=bbbbbb": 2})
+    assert len(collide) == 2
