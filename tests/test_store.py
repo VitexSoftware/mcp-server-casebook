@@ -143,3 +143,32 @@ def test_redaction_many_open_quotes_is_fast():
 ])
 def test_redaction_escapes_and_desync(raw, secret):
     assert secret not in redact(raw)
+
+
+@pytest.mark.parametrize("raw", [
+    "X-Authorization: Basic x9y8z7", "headers.authorization: Basic x9y8z7",
+    "-Authorization: Basic x9y8z7", "HTTP_AUTHORIZATION=Basic x9y8z7",
+])
+def test_authorization_name_suffix(raw):
+    assert "x9y8z7" not in redact(raw)
+
+
+@pytest.mark.parametrize("raw", ["auth=" * 12800, "Authorization:" * 4500, 'auth="' * 10000, "token='" * 9000])
+def test_redaction_pathological_inputs_are_fast(raw):
+    import time
+
+    start = time.monotonic()
+    redact(raw)
+    assert time.monotonic() - start < 1.0
+
+
+def test_redact_data_is_bounded():
+    from mcp_server_casebook.redact import redact_data
+
+    big = {f"k{i}": "v" for i in range(5000)}
+    assert len(redact_data(big)) == 200
+    nested = cur = {}
+    for _ in range(50):
+        cur["a"] = {}
+        cur = cur["a"]
+    assert "[REDACTED]" in str(redact_data(nested))
