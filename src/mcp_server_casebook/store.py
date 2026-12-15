@@ -500,7 +500,7 @@ class Store:
             self._event(
                 db, f"knowledge.{status}", {"id": None, "domain": row["domain"]},
                 {"knowledge_id": knowledge_id, "title": row["title"], "body": row["body"], "by": actor,
-                 "reason": reason},
+                 "reason": reason, "previous_status": row["status"]},
             )
             return {"id": knowledge_id, "status": status, "unchanged": False}
 

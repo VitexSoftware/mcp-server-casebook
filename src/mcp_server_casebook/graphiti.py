@@ -68,8 +68,12 @@ class GraphitiClient:
             ep = episode_uuid("knowledge:" + event["payload"]["knowledge_id"])
             if kind == "knowledge.approved":
                 self._add(event, ep)
-            elif kind == "knowledge.invalidated":
-                _run(self._call("delete_episode", {"uuid": ep, "group_id": event["domain"]}))
+            elif kind == "knowledge.invalidated" and event["payload"].get("previous_status") == "approved":
+                try:
+                    _run(self._call("delete_episode", {"uuid": ep, "group_id": event["domain"]}))
+                except RuntimeError as exc:
+                    if "not found" not in str(exc).lower():  # already gone is success; anything else is retried
+                        raise
             return
         self._add(event, episode_uuid(event["event_id"]))
 

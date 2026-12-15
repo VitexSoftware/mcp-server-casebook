@@ -115,3 +115,31 @@ def test_outbox_is_scoped_to_org(store):
     assert other.reset_projection() == 0
     other.mark_projected([e["event_id"] for e in store.pending_events()])
     assert store.pending_events()
+
+
+def test_invalidating_unapproved_knowledge_does_not_block_projection(store):
+    calls: list = []
+    mcp = _fake_with_delete(calls)
+    graph = GraphitiClient(mcp)
+    case = store.open_case(profile="ci-build", kind="build-failure", domain="vitex-builds", title="t",
+                           description="d", actor="a", external_refs=[])[0]
+    k = store.propose_knowledge(domain="vitex-builds", title="P", body="b", source_cases=[case["id"]], actor="a")
+    store.set_knowledge_status(k["id"], status="invalidated", reason="wrong", actor="boss")
+    delivered, remaining = project_pending(store, graph)
+    assert remaining == 0 and not any("delete" in c for c in calls)
+
+
+def test_delete_of_missing_episode_counts_as_done(store):
+    mcp = fake_graphiti([])
+
+    @mcp.tool
+    def delete_episode(uuid: str, group_id: str | None = None) -> dict:
+        return {"error": "Episode not found"}
+
+    graph = GraphitiClient(mcp)
+    case = store.open_case(profile="ci-build", kind="build-failure", domain="vitex-builds", title="t",
+                           description="d", actor="a", external_refs=[])[0]
+    k = store.propose_knowledge(domain="vitex-builds", title="P", body="b", source_cases=[case["id"]], actor="a")
+    store.set_knowledge_status(k["id"], status="approved", reason=None, actor="boss")
+    store.set_knowledge_status(k["id"], status="invalidated", reason="old", actor="boss")
+    assert project_pending(store, graph)[1] == 0
