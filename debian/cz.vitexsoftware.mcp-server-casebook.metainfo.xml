@@ -15,5 +15,5 @@
   <url type="bugtracker">https://github.com/VitexSoftware/mcp-server-casebook/issues</url>
   <content_rating type="oars-1.1"/>
   <provides><binary>mcp-server-casebook</binary></provides>
-  <releases><release version="0.1.0" date="2026-12-15"/></releases>
+  <releases><release version="0.2.0" date="2026-12-16"/><release version="0.1.0" date="2026-12-15"/></releases>
 </component>

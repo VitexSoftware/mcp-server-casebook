@@ -100,10 +100,10 @@ class GraphitiClient:
 
 
 def graph_facts_for_recall(
-    client: GraphitiClient, query: str, domain: str, limit: int, blocked_episodes: frozenset[str] = frozenset()
+    client: GraphitiClient, query: str, domains: list[str], limit: int, blocked_episodes: frozenset[str] = frozenset()
 ) -> dict[str, Any]:
     """Valid facts only: a fact with ``invalid_at`` was superseded and must not be recommended."""
-    facts = client.search_facts(query, [domain], limit * 2)
+    facts = client.search_facts(query, domains, limit * 2)
     valid, invalidated = [], 0
     for f in facts:
         episodes = f.get("episodes") or f.get("source_episodes") or []

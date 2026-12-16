@@ -173,3 +173,42 @@ def test_defaults_match_manifest_and_fail_closed(monkeypatch):
     root = pathlib.Path(__file__).resolve().parent.parent
     env = {e["name"]: e.get("default") for e in json.loads((root / "server.json").read_text())["packages"][0]["environmentVariables"]}
     assert env["CASEBOOK_READ_ONLY"] == "true" and env["CASEBOOK_SUPERVISOR"] == "false"
+
+
+async def test_recall_by_text_opens_no_case(server):
+    async def solved(profile, cause, verification):
+        c = (await call(server, "case_open", profile=profile, title="AccessDeniedException unstash", allow_duplicate=True))["case"]
+        await call(server, "case_resolve", case_id=c["id"], root_cause=cause, resolution="fix", verification=verification)
+
+    await solved("ci-build", "unverified cause", "unverified")
+    await solved("ci-build", "verified cause", "verified")
+    await solved("eshop-sales", "sales cause", "verified")
+    k = await call(server, "knowledge_propose", title="Fix unstash", body="clean workspace before unstash", domain="vitex-builds")
+    await call(server, "knowledge_approve", knowledge_id=k["id"])
+    opened = await call(server, "case_open", profile="ci-build", title="unstash still open", allow_duplicate=True)
+
+    out = await call(server, "case_recall", query="build failed: AccessDeniedException at unstash", domain="vitex-builds")
+    assert [s["root_cause"] for s in out["similar_resolved"]] == ["verified cause", "unverified cause"]
+    assert [c["id"] for c in out["open_related"]] == [opened["case"]["id"]]
+    assert [p["knowledge_id"] for p in out["playbooks"]] == [k["id"]]
+
+    everywhere = await call(server, "case_recall", query="AccessDeniedException unstash")
+    assert len(everywhere["similar_resolved"]) == 3
+
+
+async def test_recall_by_text_opens_nothing_and_accepts_punctuation(server, store):
+    before = len(store.pending_events())
+    out = await call(server, "case_recall", query="!!! ???")
+    assert out["similar_resolved"] == [] and out["open_related"] == [] and out["playbooks"] == []
+    assert len(store.pending_events()) == before
+
+
+@pytest.mark.parametrize("args, message", [
+    ({}, "exactly one"),
+    ({"case_id": "case_x", "query": "unstash"}, "exactly one"),
+    ({"case_id": "case_x", "domain": "vitex-builds"}, "query only"),
+    ({"query": "unstash", "domain": "other-builds"}, "must start with"),
+])
+async def test_recall_argument_errors(server, args, message):
+    with pytest.raises(ToolError, match=message):
+        await call(server, "case_recall", **args)

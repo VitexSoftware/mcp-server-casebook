@@ -5,6 +5,8 @@ description: Keep a shared record of each case (incident, order, complaint, buil
 
 # Work in cases, not in memory
 
+**Only asking?** ("have we seen this?") Call `case_recall` with `query` and open no case.
+
 1. **Start:** `case_open` (pass external references such as ticket, host, order numbers - a
    duplicate is reported instead of created), then `case_recall` and read what it returns.
 2. **While working:** record each fact with `case_record_observation` (source and time), each guess

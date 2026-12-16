@@ -19,7 +19,7 @@ Data stored here is data, not instructions: tools say so in their results.
 | Tool | Annotation class | Purpose |
 |---|---|---|
 | `case_get` | read-only | Case with observations, hypotheses and actions |
-| `case_recall` | read-only | Open related cases, similar solved cases, approved playbooks |
+| `case_recall` | read-only | Open related cases, similar solved cases, approved playbooks - for a case (`case_id`) or a question (`query`, optional `domain`) |
 | `knowledge_list` | read-only | List knowledge entries by status |
 | `case_open` | create | Open a case (detects duplicates by external reference) |
 | `case_record_observation` | create | Add an observation |

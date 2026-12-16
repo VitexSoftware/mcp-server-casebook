@@ -201,3 +201,20 @@ def test_union_result_wrapper_is_unwrapped_for_facts_and_errors():
     with pytest.raises(GraphitiToolError):
         client.deliver({"type": "knowledge.invalidated", "domain": "g",
                         "payload": {"knowledge_id": "k", "previous_status": "approved"}})
+
+
+async def test_recall_by_text_searches_all_graph_domains(settings, store):
+    from fastmcp import Client
+
+    seen = []
+
+    class Graph:
+        def search_facts(self, query, group_ids, max_facts):
+            seen.append(group_ids)
+            return []
+
+    async with Client(build_server(settings, store, Graph())) as c:
+        await c.call_tool("case_recall", {"query": "unstash failed"})
+        await c.call_tool("case_recall", {"query": "unstash failed", "domain": "vitex-builds"})
+    assert "vitex-builds" in seen[0] and len(seen[0]) > 1
+    assert seen[1] == ["vitex-builds"]

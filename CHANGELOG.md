@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-16
+
+- `case_recall` accepts free text (`query`, optionally `domain`) instead of `case_id`, so a
+  question can be answered without opening a case.
+
 ## 0.1.0 - 2026-12-15
 
 - Initial release: `case_open`, `case_get`, `case_record_observation`, `case_record_hypothesis`,

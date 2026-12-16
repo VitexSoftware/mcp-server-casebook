@@ -39,10 +39,10 @@ async def main() -> None:
         "name": "io.github.vitexsoftware/mcp-server-casebook",
         "title": "Casebook MCP Server",
         "description": "Shared case memory for AI agents: facts, hypotheses, actions, outcomes.",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "websiteUrl": "https://github.com/VitexSoftware/mcp-server-casebook",
         "repository": {"url": "https://github.com/VitexSoftware/mcp-server-casebook", "source": "github"},
-        "packages": [{"registryType": "pypi", "identifier": "mcp-server-casebook", "version": "0.1.0",
+        "packages": [{"registryType": "pypi", "identifier": "mcp-server-casebook", "version": "0.2.0",
                       "transport": {"type": "stdio"}, "environmentVariables": []}],
         "_meta": {"io.modelcontextprotocol.registry/publisher-provided": {"cz.vitexsoftware.mcp": {
             "uuid": "7d0f6c1e-5b0a-4c53-9a47-2f6f4f0c8d11",

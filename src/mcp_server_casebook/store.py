@@ -546,20 +546,28 @@ class Store:
         ).fetchall()
 
     # -- recall (fulltext fallback; the graph adds temporal and relational context) --
-    def recall(self, case_id: str, *, limit: int = 5, snippet: int = 600) -> dict[str, Any]:
+    def recall(
+        self, case_id: str | None = None, *, text: str | None = None, domain: str | None = None,
+        limit: int = 5, snippet: int = 600,
+    ) -> dict[str, Any]:
+        """Recall for an existing case (``case_id``) or for free ``text``, optionally limited to one domain."""
         with self._lock:
             db = self._db
-            case = self._case_dict(db, self._case_row(db, case_id))
-            observations = db.execute(
-                "SELECT summary FROM observations WHERE case_id=? ORDER BY observed_at DESC LIMIT 20", (case_id,)
-            ).fetchall()
-            source_text = "\n".join([case["title"], case["description"], *(o["summary"] for o in observations)])
+            if case_id is None:
+                source_text = text or ""
+            else:
+                case = self._case_dict(db, self._case_row(db, case_id))
+                domain = case["domain"]
+                observations = db.execute(
+                    "SELECT summary FROM observations WHERE case_id=? ORDER BY observed_at DESC LIMIT 20", (case_id,)
+                ).fetchall()
+                source_text = "\n".join([case["title"], case["description"], *(o["summary"] for o in observations)])
             query = (_tsquery if self._pg else _fts_query)(source_text)
 
             def cut(text: str | None) -> str | None:
                 return text if text is None or len(text) <= snippet else text[:snippet] + "…"
 
-            shared = db.execute(
+            shared = [] if case_id is None else db.execute(
                 "SELECT DISTINCT c.id, c.title, c.status, c.opened_at FROM cases c "
                 "JOIN external_refs r ON r.case_id=c.id JOIN external_refs mine "
                 "ON mine.system=r.system AND mine.object_type=r.object_type AND mine.object_id=r.object_id "
@@ -568,15 +576,15 @@ class Store:
             ).fetchall()
             ranked: list[sqlite3.Row] = []
             if query:
-                ranked = self._rank_cases(db, query, case_id)
+                ranked = self._rank_cases(db, query, case_id or "")
             similar: list[dict[str, Any]] = []
             open_related = [dict(r) | {"reason": "shares an external reference"} for r in shared]
             seen_open = {r["id"] for r in open_related}
             for hit in ranked:
                 row = db.execute(
-                    "SELECT * FROM cases WHERE id=? AND org=? AND domain=?", (hit["case_id"], self.org, case["domain"])
+                    "SELECT * FROM cases WHERE id=? AND org=?", (hit["case_id"], self.org)
                 ).fetchone()
-                if row is None:
+                if row is None or domain not in (None, row["domain"]):
                     continue
                 if row["status"] == "open":
                     if row["id"] not in seen_open and len(open_related) < limit:
@@ -593,10 +601,10 @@ class Store:
             if query:
                 for hit in self._rank_knowledge(db, query):
                     row = db.execute(
-                        "SELECT * FROM knowledge WHERE id=? AND org=? AND domain=? AND status='approved'",
-                        (hit["knowledge_id"], self.org, case["domain"]),
+                        "SELECT * FROM knowledge WHERE id=? AND org=? AND status='approved'",
+                        (hit["knowledge_id"], self.org),
                     ).fetchone()
-                    if row is not None and len(playbooks) < limit:
+                    if row is not None and domain in (None, row["domain"]) and len(playbooks) < limit:
                         playbooks.append({"knowledge_id": row["id"], "title": row["title"], "body": cut(row["body"]),
                                           "approved_by": row["approved_by"], "source_cases": json.loads(row["source_cases"]),
                                           "score": round(hit["score"], 3)})

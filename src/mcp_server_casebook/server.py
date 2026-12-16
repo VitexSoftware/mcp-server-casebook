@@ -65,7 +65,8 @@ def build_server(settings: Settings, store: Store | None = None, graph: Graphiti
         instructions=(
             "Shared case memory. At the start of work on an incident, order, complaint, build failure or ticket: "
             "call case_open (it returns an existing open case when the same external object is already being handled), "
-            "then case_recall for similar solved cases and approved playbooks. While working record what you saw "
+            "then case_recall for similar solved cases and approved playbooks. To only look something up, call "
+            "case_recall with query and open no case. While working record what you saw "
             "(case_record_observation), what you suspect (case_record_hypothesis) and what you did "
             "(case_record_action). Finish with case_resolve stating the root cause or 'undetermined', the fix, and whether "
             "recovery was verified. Facts, hypotheses and actions are different things: never record a guess as an observation. "
@@ -186,19 +187,33 @@ def build_server(settings: Settings, store: Store | None = None, graph: Graphiti
 
     @tool("Recall Similar Cases", READ_ONLY_ANNOTATIONS)
     def case_recall(
-        case_id: CaseId,
+        case_id: Annotated[str | None, Field(description="Case id (case_...) to recall for; give this or query", min_length=3, max_length=40)] = None,
+        query: Annotated[str | None, Field(description="Free text (symptom, error message) to search for without opening a case; give this or case_id", min_length=3, max_length=8000)] = None,
+        domain: Annotated[str | None, Field(description="With query only: search this memory domain, e.g. '<org>-builds' (default: all)", max_length=80, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")] = None,
         limit: Annotated[int, Field(description="Maximum items per section", ge=1, le=20)] = 5,
     ) -> dict[str, Any]:
-        """Return open related cases (possible common fault), similar solved cases with provenance and approved playbooks.
+        """Return related open cases, similar solved cases with provenance and approved playbooks, either for a case
+        (case_id) or for a question (query). Use query when only asking; do not open a case just to search.
         Similarity is a lead, not proof of cause. When the graph is unavailable the answer is fulltext only and says so."""
-        result = store.recall(case_id, limit=limit)
+        if (case_id is None) == (query is None):
+            raise CasebookError("give exactly one of case_id or query")
+        if domain is not None:
+            if case_id is not None:
+                raise CasebookError("domain applies to query only; a case is recalled within its own domain")
+            if not domain.startswith(f"{settings.org}-"):
+                raise CasebookError(f"domain must start with '{settings.org}-'")
+        result = store.recall(case_id, text=query, domain=domain, limit=limit)
         if graph is None:
             result["degraded"], result["degraded_reason"] = True, "graph projection not enabled: fulltext results only"
         else:
-            case = store.get_case(case_id)
+            if case_id is not None:
+                case = store.get_case(case_id)
+                query, domains = f"{case['title']}\n{case['description']}", [case["domain"]]
+            else:
+                domains = [domain] if domain else [f"{settings.org}-{p.domain_suffix}" for p in PROFILES.values()]
             try:
                 result.update(graph_facts_for_recall(
-                    graph, f"{case['title']}\n{case['description']}"[:1000], case["domain"], limit,
+                    graph, query[:1000], domains, limit,
                     frozenset(episode_uuid("knowledge:" + k) for k in store.unapproved_knowledge_ids())))
                 result["degraded"] = False
             except Exception as exc:  # noqa: BLE001 - the graph is derived data; never fail the recall

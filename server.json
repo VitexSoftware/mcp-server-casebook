@@ -3,7 +3,7 @@
   "name": "io.github.vitexsoftware/mcp-server-casebook",
   "title": "Casebook MCP Server",
   "description": "Shared case memory for AI agents: facts, hypotheses, actions, outcomes.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "websiteUrl": "https://github.com/VitexSoftware/mcp-server-casebook",
   "repository": {
     "url": "https://github.com/VitexSoftware/mcp-server-casebook",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "mcp-server-casebook",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "transport": {
         "type": "stdio"
       },
@@ -581,7 +581,7 @@
           },
           {
             "name": "case_recall",
-            "description": "Return open related cases (possible common fault), similar solved cases with provenance and approved playbooks.\nSimilarity is a lead, not proof of cause. When the graph is unavailable the answer is fulltext only and says so.",
+            "description": "Return related open cases, similar solved cases with provenance and approved playbooks, either for a case\n(case_id) or for a question (query). Use query when only asking; do not open a case just to search.\nSimilarity is a lead, not proof of cause. When the graph is unavailable the answer is fulltext only and says so.",
             "title": "Recall Similar Cases",
             "annotations": {
               "destructiveHint": false,
@@ -593,10 +593,46 @@
               "additionalProperties": false,
               "properties": {
                 "case_id": {
-                  "description": "Case id returned by case_open (case_...)",
-                  "maxLength": 40,
-                  "minLength": 3,
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "maxLength": 40,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Case id (case_...) to recall for; give this or query"
+                },
+                "query": {
+                  "anyOf": [
+                    {
+                      "maxLength": 8000,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Free text (symptom, error message) to search for without opening a case; give this or case_id"
+                },
+                "domain": {
+                  "anyOf": [
+                    {
+                      "maxLength": 80,
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "With query only: search this memory domain, e.g. '<org>-builds' (default: all)"
                 },
                 "limit": {
                   "default": 5,
@@ -606,9 +642,6 @@
                   "type": "integer"
                 }
               },
-              "required": [
-                "case_id"
-              ],
               "type": "object"
             }
           },

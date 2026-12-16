@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-server-casebook"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server keeping the authoritative case record for AI agents, with recall of similar solved cases"
 readme = "README.md"
 requires-python = ">=3.11"
