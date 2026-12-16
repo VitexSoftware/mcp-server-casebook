@@ -218,3 +218,18 @@ async def test_recall_by_text_searches_all_graph_domains(settings, store):
         await c.call_tool("case_recall", {"query": "unstash failed", "domain": "vitex-builds"})
     assert "vitex-builds" in seen[0] and len(seen[0]) > 1
     assert seen[1] == ["vitex-builds"]
+
+
+async def test_recall_by_text_redacts_before_the_graph(settings, store):
+    from fastmcp import Client
+
+    seen = []
+
+    class Graph:
+        def search_facts(self, query, group_ids, max_facts):
+            seen.append(query)
+            return []
+
+    async with Client(build_server(settings, store, Graph())) as c:
+        await c.call_tool("case_recall", {"query": "login fails with password=hunter2"})
+    assert "hunter2" not in seen[0] and "login fails" in seen[0]

@@ -207,8 +207,15 @@ async def test_recall_by_text_opens_nothing_and_accepts_punctuation(server, stor
     ({}, "exactly one"),
     ({"case_id": "case_x", "query": "unstash"}, "exactly one"),
     ({"case_id": "case_x", "domain": "vitex-builds"}, "query only"),
-    ({"query": "unstash", "domain": "other-builds"}, "must start with"),
+    ({"query": "unstash", "domain": "other-builds"}, "unknown domain"),
+    ({"query": "unstash", "domain": "vitex-other-builds"}, "unknown domain"),
 ])
 async def test_recall_argument_errors(server, args, message):
     with pytest.raises(ToolError, match=message):
         await call(server, "case_recall", **args)
+
+
+async def test_recall_by_text_accepts_custom_domain_in_use(server):
+    await call(server, "case_open", profile="isp-helpdesk", title="simulated outage", domain="vitex-isp-sim")
+    out = await call(server, "case_recall", query="outage", domain="vitex-isp-sim")
+    assert len(out["open_related"]) == 1

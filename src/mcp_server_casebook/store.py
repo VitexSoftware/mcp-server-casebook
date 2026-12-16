@@ -610,6 +610,14 @@ class Store:
                                           "score": round(hit["score"], 3)})
             return {"open_related": open_related[:limit], "similar_resolved": similar[:limit], "playbooks": playbooks}
 
+    def domains(self) -> list[str]:
+        """Memory domains this org already has cases or knowledge in."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT domain FROM cases WHERE org=? UNION SELECT domain FROM knowledge WHERE org=?", (self.org, self.org)
+            ).fetchall()
+        return [r["domain"] for r in rows]
+
     def unapproved_knowledge_ids(self) -> list[str]:
         with self._lock:
             rows = self._db.execute("SELECT id FROM knowledge WHERE org=? AND status<>'approved'", (self.org,)).fetchall()

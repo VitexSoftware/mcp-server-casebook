@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .config import Settings
 from .profiles import PROFILES
+from .redact import redact
 from .graphiti import GraphitiClient, episode_uuid, graph_facts_for_recall
 from .store import CasebookError, Store
 
@@ -200,8 +201,12 @@ def build_server(settings: Settings, store: Store | None = None, graph: Graphiti
         if domain is not None:
             if case_id is not None:
                 raise CasebookError("domain applies to query only; a case is recalled within its own domain")
-            if not domain.startswith(f"{settings.org}-"):
-                raise CasebookError(f"domain must start with '{settings.org}-'")
+            # exact match: a name prefix alone would also admit the graph group of an org named '<org>-...'
+            known = {f"{settings.org}-{p.domain_suffix}" for p in PROFILES.values()} | set(store.domains())
+            if domain not in known:
+                raise CasebookError(f"unknown domain; known domains: {', '.join(sorted(known))}")
+        if query is not None:
+            query = redact(query)  # it leaves this process for the graph service; redact before truncating
         result = store.recall(case_id, text=query, domain=domain, limit=limit)
         if graph is None:
             result["degraded"], result["degraded_reason"] = True, "graph projection not enabled: fulltext results only"
