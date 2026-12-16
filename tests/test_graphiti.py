@@ -1,6 +1,8 @@
+import pytest
 from fastmcp import FastMCP
+from pydantic import BaseModel
 
-from mcp_server_casebook.graphiti import GraphitiClient, episode_uuid
+from mcp_server_casebook.graphiti import GraphitiClient, GraphitiToolError, episode_uuid
 from mcp_server_casebook.projector import project_pending
 from mcp_server_casebook.server import build_server
 from tests.conftest import tools_of  # noqa: F401
@@ -172,3 +174,30 @@ async def test_recall_drops_facts_from_unapproved_knowledge(settings, store):
     async with Client(server) as c:
         out = (await c.call_tool("case_recall", {"case_id": case["id"]})).data
     assert [f["fact"] for f in out["graph_facts"]] == ["fine"]
+
+
+class _Ok(BaseModel):
+    message: str = "ok"
+    facts: list[dict] = []
+
+
+class _Err(BaseModel):
+    error: str
+
+
+def test_union_result_wrapper_is_unwrapped_for_facts_and_errors():
+    mcp = FastMCP("wrapped")
+
+    @mcp.tool
+    def search_memory_facts(query: str, group_ids: list[str], max_facts: int) -> _Ok | _Err:
+        return _Ok(facts=[{"fact": "f"}])
+
+    @mcp.tool
+    def delete_episode(uuid: str, group_id: str | None = None) -> _Ok | _Err:
+        return _Err(error="boom")
+
+    client = GraphitiClient(mcp)
+    assert client.search_facts("q", ["g"]) == [{"fact": "f"}]
+    with pytest.raises(GraphitiToolError):
+        client.deliver({"type": "knowledge.invalidated", "domain": "g",
+                        "payload": {"knowledge_id": "k", "previous_status": "approved"}})

@@ -53,6 +53,9 @@ class GraphitiClient:
         async with Client(self.target, **kwargs) as client:
             result = await client.call_tool(tool, args)
         data = getattr(result, "structured_content", None) or getattr(result, "data", None) or {}
+        # Tools with a union return type (Graphiti's "Response | ErrorResponse") wrap the payload in "result".
+        if isinstance(data, dict) and set(data) == {"result"} and isinstance(data["result"], dict):
+            data = data["result"]
         if isinstance(data, dict) and data.get("error"):
             raise GraphitiToolError(f"graphiti {tool} failed: {str(data['error'])[:200]}")
         return data
